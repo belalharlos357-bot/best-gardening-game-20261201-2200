@@ -1,4 +1,4 @@
-# 🌙 Moonpetal Terraces
+# 🐝 Beesong Hollow
 
 [![make.fun · best-gardening-game-20261201-2200](https://make.fun/badge/best-gardening-game-20261201-2200.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200?utm_source=github&utm_medium=readme&utm_campaign=best-gardening-game-20261201-2200)
 [![rank](https://make.fun/badge/best-gardening-game-20261201-2200/belalharlos357-bot/best-gardening-game-20261201-2200/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-gardening-game-20261201-2200)
@@ -6,40 +6,65 @@
 
 Entered in [make.fun's best gardening game competition](https://make.fun/bounty/best-gardening-game-20261201-2200?ref=wh5aaqez).
 
-A cozy-but-deep gardening game for the browser. Tend twelve terraced beds through a 28-day year of four seasons: till the soil, plant six original crops, water them with the can in your hand, feed them compost, shoo the aphids, harvest starred produce, sell it at the market stall, fill villager orders, and build upgrades — then shine at the year-end festival.
+A gardening game about breeding. Tend 24 beds through a 28-day year of four seasons — till, sow, water with the can in your hand, harvest starred produce — and let your **bees cross-pollinate blooming neighbours** into six hybrid crops no shop sells. Plant different crops side by side and they boost each other; when two bloom together, a bee shuttles pollen between them, and harvesting a crossed crop yields hybrid seed for the next planting.
 
 ## The garden
 
-- **Six original crops**, each with its own growth schedule, favoured seasons and four visible growth stages (seed → sprout → growing → ripe): Cloudpea (2 days), Sunberry (3), Emberpepper (4), Starroot (5), Moonmelon (6) and Honeygourd (7). Fast crops pay little and often; slow crops are a season-long bet.
-- **Soil that remembers.** Every bed carries its moisture between days — dark soil is wet, pale cracked soil is dry and thirsty. Watering, rain, droughts and sprinklers all move it.
-- **Seasons on screen.** The season calendar shows all four seasons and today; crops grow at full speed in their season and crawl out of it, so what you plant now is a real choice against what the season rewards.
-- **Weather with a forecast.** Sun, rain, dry spells and frost roll from seasonal odds, and tomorrow's forecast is always shown. Frost nips young crops unless you build the greenhouse.
-- **Pests.** Aphid swarms sap a crop's quality until shooed; crows snatch ripe crops overnight unless a scarecrow stands guard.
-- **Quality stars.** Watering, feeding and shooing earn care points; a well-tended crop harvests at ★★★ and sells for more.
-- **Villager orders.** Neighbours ask for a handful of one crop and pay bonus coins plus reputation.
-- **Upgrades.** Grand Watering Can (waters neighbours too), Scarecrow, Rich Compost, Sprinkler Line, and a Glass Greenhouse.
-- **A day that ends cleanly.** Actions cost stamina; sleep (or let the day run out) to land the weather, grow the crops and wake to a new day. The year ends with a festival score and rank.
+- **Six base crops, six bee-bred hybrids.** Pippea, Sunberry, Emberpepper, Starroot, Honeygourd and Frostmint each favour a season and show four growth stages (seed → sprout → bloom → ripe). Crossed pairs breed Sunpea, Emberberry, Mintpea, Emberroot, Stargourd and Frostgourd — faster or richer than either parent, tracked in the Breeding Ledger.
+- **Companion planting.** A different crop next door makes both grow 25% faster (dashed green links on screen), so bed layout is a real decision.
+- **Bees you can watch.** Bees pick a crossable pair, shuttle pollen with a visible progress arc, and mark both beds CROSSED. A Bee Hive doubles the crew and the speed.
+- **Soil that remembers.** Every bed carries moisture between days — dark soil is wet, thirsty crops wilt and stop growing. The can holds 6 charges (12 with the Grand Can) and refills at the well.
+- **Seasons on screen.** The season calendar shows all 28 days with today ringed; crops grow 60% faster in season, crawl out of it, and frost nips young crops unless the Glass Greenhouse stands.
+- **Weather with a forecast.** Sun, rain, dry spells and frost roll from seasonal odds; tomorrow's forecast is always shown.
+- **Quality stars.** Watering, compost, crossing and pest-free days earn care; a well-tended crop harvests at ★★★ and sells for 2.2×.
+- **Pests and crows.** Aphid beetles drain quality until flicked; crows steal ripe crops overnight unless a Scarecrow stands guard.
+- **Orders and upgrades.** Villagers pay bonus coins and reputation for named crops. Spend on the Grand Can, Bee Hive, Scarecrow, Compost Bin, Sprinkler Line and Glass Greenhouse.
+- **A year that ends.** Stamina limits each day; sleep to advance. Day 28 closes with the Harvest Festival score and rank, from Seedling Keeper to Grand Beekeeper of the Hollow.
 
 ## How to play
 
-- **Click a bed** to use the selected tool; the gardener walks over and does the work.
-- **Keys 1–6** pick tools: Hoe, Watering Can, Plant Seeds, Compost, Harvest, Shoo Pests.
-- **WASD / arrow keys** walk the gardener; **Space** uses the tool on the nearest bed; **Q** cycles seeds; **Enter** sleeps; **H** toggles help.
-- Pick seeds and buy more in the **Seed Inventory** (right); your **Harvest Basket** sells at the market stall; the **Season Calendar** and villager order live on the left.
-- Progress saves automatically in your browser (localStorage).
+| Input | Action |
+| --- | --- |
+| WASD / arrow keys | Walk the gardener |
+| Mouse click on a bed | Walk over and use the selected tool |
+| 1–6 | Tools: Hoe, Seeds, Watering Can, Compost, Harvest, Shoo |
+| Q | Cycle the picked seed |
+| Space | Use the tool on the nearest bed |
+| E | Sell the harvest basket |
+| F | Deliver the villager order |
+| Enter | Sleep (next day) |
+| H | Help |
+| P / Esc | Pause |
+| M | Mute |
+| R | New year |
 
-## Running it
+Clicking an aphid beetle flicks it whatever tool you hold. Progress saves automatically in your browser (localStorage).
 
-Serve the `game/` folder with any static HTTP server and open `game/index.html` in desktop Chrome — no build step, no network, no dependencies. Locally: `node serve.ts`, then open http://localhost:8080.
+## Run it
 
-## Screenshots
+Serve the `game/` folder with any static file server and open `index.html` in a desktop browser — no build step, no network, no assets. Everything is canvas-drawn and every sound is synthesized with WebAudio.
 
-Deterministic scenes are built into the game: `?shot=cover`, `?shot=spring`, `?shot=harvest`, `?shot=winter` (see `shots.json`). Each stages a real garden state through the game's own rules with a seeded RNG.
+```sh
+node serve.ts          # http://localhost:8080
+```
+
+Hand the entry in (writes `dossier.json` with the vendored make.fun library):
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+```
 
 ## Source layout
 
-`game/src/` is split by job: `crops.js` (catalogue, stages, quality), `seasons.js` (the year wheel, festival), `weather.js` (forecasts, soil effects), `world.js` (beds, tools, day cycle), `pests.js`, `economy.js` (upgrades), `quests.js` (villager orders), `layout.js` (screen geometry + hit-testing), `render.js` (all canvas art and HUD), `input.js`, `audio.js` (Web Audio synth), `save.js`, `shots.js` (screenshot scenes), `main.js` (entry point).
-
-## License
-
-MIT — see `LICENSE`.
+- `game/src/config.js` — field geometry, palette, seasons, weather odds, tools, upgrades, tunables
+- `game/src/random.js` — seeded RNG and small math helpers
+- `game/src/crops.js` — the six base crops, six hybrids, cross table, growth stages
+- `game/src/world.js` — the pure simulation: beds, moisture, growth, bees and cross-pollination, pests, weather, orders, festival (DOM-free)
+- `game/src/effects.js` — particles and floating text
+- `game/src/audio.js` — WebAudio synth SFX and the seasonal music loop
+- `game/src/input.js` — keyboard/mouse sampling into per-frame intents
+- `game/src/render.js` — field, crops, gardener, bees, calendar, panels, overlays; owns the button layout
+- `game/src/shots.js` — staged screenshot scenes driven through the real simulation
+- `game/src/main.js` — boot, fixed-timestep loop, events to effects/sound, autosave
+- `tools/bot-test.mjs` — headless bot that plays a full year and asserts the design's promises
+- `tools/shoot.mjs` — screenshot capture in headless Chromium, plus a play smoke test
