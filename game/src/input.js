@@ -1,99 +1,69 @@
-// Input: mouse clicks on beds, panels and the hotbar; keyboard tool picks,
-// seed cycling and WASD walking. Every action routes through the world rules
-// so the gardener walks over and plays the tool animation.
+// Keyboard and mouse sampling. Produces one intent object per frame for
+// the simulation plus edge-triggered UI actions (pause, help, sleep...).
+// Mouse clicks are reported in canvas coordinates; main.js hit-tests them
+// against beds and panel buttons.
 
-import { TOOLS, applyTool, endDay, sellBasket, buySeed, burst, toast } from './world.js';
-import { CROPS } from './crops.js';
-import { buyUpgrade } from './economy.js';
-import { deliverQuest } from './quests.js';
-import { hitTest, bedRect } from './layout.js';
-import { playPlant, playWater, playHarvest, playSell, playTill, playError, playFestival } from './audio.js';
+export function createInput(canvas) {
+  const keys = new Set();
+  const pressed = new Set();
+  let click = null;
+  let mouse = { x: 0, y: 0, down: false };
 
-const TOOL_SOUNDS = { hoe: playTill, can: playWater, seed: playPlant, feed: playPlant, hand: playHarvest, shoo: playTill };
-
-export function useToolOnBed(state, bedIndex) {
-  const rect = bedRect(bedIndex);
-  state.gardener.tx = rect.cx;
-  state.gardener.ty = rect.y + rect.h + 16;
-  state.gardener.action = state.tool;
-  state.gardener.actionT = 0;
-  const message = applyTool(state, bedIndex);
-  if (message) {
-    toast(state, message, 3.6);
-    const failed = /first|already|No |Not |Too |Nothing|empty/.test(message);
-    if (failed) playError(); else (TOOL_SOUNDS[state.tool] ?? playPlant)();
-    if (!failed) {
-      const kind = state.tool === 'can' ? 'water' : state.tool === 'hand' ? 'sparkle' : 'leaf';
-      burst(state, rect.cx, rect.cy - 8, kind, 16);
-      advanceTutorial(state);
-    }
+  function toCanvas(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
   }
-  return message;
-}
 
-function advanceTutorial(state) {
-  if (state.tutorialStep === 0 && state.tool === 'hoe') state.tutorialStep = 1;
-  else if (state.tutorialStep === 1 && state.tool === 'seed') state.tutorialStep = 2;
-  else if (state.tutorialStep === 2 && state.tool === 'can') state.tutorialStep = 3;
-  else if (state.tutorialStep === 3 && state.tool === 'hand') state.tutorialStep = 4;
-}
-
-export function nearestBed(state) {
-  let best = 0; let bestDist = Infinity;
-  state.beds.forEach((bed, i) => {
-    const r = bedRect(i);
-    const d = Math.hypot(r.cx - state.gardener.x, r.cy - state.gardener.y);
-    if (d < bestDist) { bestDist = d; best = i; }
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+    if (!keys.has(k)) pressed.add(k);
+    keys.add(k);
   });
-  return best;
-}
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => keys.clear());
 
-export function handleClick(state, ui, px, py) {
-  if (ui.help) { ui.help = false; return; }
-  if (state.festival) { state.festival = null; return; }
-  const hit = hitTest(px, py);
-  if (!hit) {
-    state.gardener.tx = Math.max(230, Math.min(1050, px));
-    state.gardener.ty = Math.max(120, Math.min(590, py));
-    return;
-  }
-  if (hit.kind === 'bed') useToolOnBed(state, hit.index);
-  else if (hit.kind === 'tool') { state.tool = hit.tool; playTill(); }
-  else if (hit.kind === 'selectSeed') { state.selectedSeed = hit.cropId; state.tool = 'seed'; playPlant(); }
-  else if (hit.kind === 'buySeed') { const m = buySeed(state, hit.cropId); if (m) toast(state, m, 3); playSell(); }
-  else if (hit.kind === 'buyUpgrade') { const m = buyUpgrade(state, hit.upgradeId); if (m) toast(state, m, 4); playSell(); }
-  else if (hit.kind === 'sell') { const m = sellBasket(state); toast(state, m, 4); playSell(); if (state.tutorialStep === 4) state.tutorialStep = 5; }
-  else if (hit.kind === 'deliver') { const m = deliverQuest(state); toast(state, m, 4); playHarvest(); }
-  else if (hit.kind === 'sleep') { endDay(state); if (state.festival) playFestival(); }
-  else if (hit.kind === 'help') ui.help = true;
-}
+  canvas.addEventListener('mousemove', (e) => { mouse = { ...mouse, ...toCanvas(e) }; });
+  canvas.addEventListener('mousedown', (e) => {
+    mouse = { ...mouse, ...toCanvas(e), down: true };
+    click = toCanvas(e);
+  });
+  window.addEventListener('mouseup', () => { mouse.down = false; });
 
-export function handleKey(state, ui, key) {
-  const lower = key.toLowerCase();
-  const tool = TOOLS.find((t) => t.key === lower);
-  if (tool) { state.tool = tool.id; return; }
-  if (lower === ' ') { useToolOnBed(state, nearestBed(state)); return; }
-  if (lower === 'q') {
-    const i = CROPS.findIndex((c) => c.id === state.selectedSeed);
-    state.selectedSeed = CROPS[(i + 1) % CROPS.length].id;
-    state.tool = 'seed';
-    toast(state, `Seed selected: ${CROPS[(i + 1) % CROPS.length].name}`, 2);
-    return;
-  }
-  if (lower === 'h') ui.help = !ui.help;
-  if (lower === 'enter') { endDay(state); if (state.festival) playFestival(); }
-}
-
-const MOVE_KEYS = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], arrowup: [0, -1], arrowdown: [0, 1], arrowleft: [-1, 0], arrowright: [1, 0] };
-
-export function applyMovement(state, keysDown, dt) {
-  let dx = 0; let dy = 0;
-  for (const key of keysDown) {
-    const move = MOVE_KEYS[key];
-    if (move) { dx += move[0]; dy += move[1]; }
-  }
-  if (dx === 0 && dy === 0) return;
-  const len = Math.hypot(dx, dy);
-  state.gardener.tx = Math.max(230, Math.min(1050, state.gardener.x + (dx / len) * 240 * dt * 4));
-  state.gardener.ty = Math.max(120, Math.min(600, state.gardener.y + (dy / len) * 240 * dt * 4));
+  return {
+    // Call once per frame; consumes edge-triggered state.
+    poll() {
+      let mx = 0;
+      let my = 0;
+      if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
+      if (keys.has('d') || keys.has('arrowright')) mx += 1;
+      if (keys.has('w') || keys.has('arrowup')) my -= 1;
+      if (keys.has('s') || keys.has('arrowdown')) my += 1;
+      const out = {
+        mx, my,
+        click,
+        mouse: { ...mouse },
+        toolKey: null,
+        cycleSeed: pressed.has('q'),
+        useTool: pressed.has(' '),
+        sleep: pressed.has('enter'),
+        sell: pressed.has('e'),
+        deliver: pressed.has('f'),
+        help: pressed.has('h'),
+        pause: pressed.has('p') || pressed.has('escape'),
+        mute: pressed.has('m'),
+        restart: pressed.has('r'),
+        confirm: pressed.has('enter') || pressed.has(' '),
+      };
+      for (const n of ['1', '2', '3', '4', '5', '6']) {
+        if (pressed.has(n)) out.toolKey = n;
+      }
+      click = null;
+      pressed.clear();
+      return out;
+    },
+  };
 }

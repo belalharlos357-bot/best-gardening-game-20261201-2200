@@ -1,80 +1,103 @@
-// The crop catalogue: six original Moonpetal crops, each with its own growth
-// schedule, favoured seasons, seed cost and market price. A crop grows through
-// four visible stages: seed, sprout, growing plant, ripe harvest.
+// The crop catalogue: six base crops and the six hybrids bees can breed by
+// cross-pollinating two different blooming neighbours. Every crop has four
+// visible growth stages (seed, sprout, bloom, ripe) drawn from its shape
+// and colour family.
 
-export const STAGE_SEED = 0;
-export const STAGE_SPROUT = 1;
-export const STAGE_GROWING = 2;
-export const STAGE_RIPE = 3;
+export const CROPS = {
+  pippea: {
+    id: 'pippea', name: 'Pippea', season: 'spring', growSeconds: 55,
+    seedCost: 3, sell: 7, shape: 'pods',
+    leaf: '#4da34d', fruit: '#c8f79a', fruitDark: '#2f7d2f', flower: '#eaffea',
+    blurb: 'Quick spring pods. Pays little, pays often.',
+  },
+  sunberry: {
+    id: 'sunberry', name: 'Sunberry', season: 'summer', growSeconds: 75,
+    seedCost: 5, sell: 11, shape: 'berries',
+    leaf: '#3f9e4d', fruit: '#ffb03a', fruitDark: '#e07f13', flower: '#fff3b0',
+    blurb: 'Amber summer berries that love a neighbour.',
+  },
+  emberpepper: {
+    id: 'emberpepper', name: 'Emberpepper', season: 'summer', growSeconds: 95,
+    seedCost: 8, sell: 17, shape: 'peppers',
+    leaf: '#357a3d', fruit: '#e5534b', fruitDark: '#b02a24', flower: '#ffe3e0',
+    blurb: 'Slow, hot, and worth the wait.',
+  },
+  starroot: {
+    id: 'starroot', name: 'Starroot', season: 'autumn', growSeconds: 120,
+    seedCost: 12, sell: 25, shape: 'roots',
+    leaf: '#5b7d4f', fruit: '#9b7ede', fruitDark: '#6d4fc2', flower: '#e6dcff',
+    blurb: 'Violet autumn roots with starry tops.',
+  },
+  honeygourd: {
+    id: 'honeygourd', name: 'Honeygourd', season: 'autumn', growSeconds: 155,
+    seedCost: 18, sell: 38, shape: 'gourds',
+    leaf: '#6f9e3f', fruit: '#f2b33d', fruitDark: '#c07f14', flower: '#fff7cc',
+    blurb: 'A season-long bet in golden rind.',
+  },
+  frostmint: {
+    id: 'frostmint', name: 'Frostmint', season: 'winter', growSeconds: 65,
+    seedCost: 6, sell: 13, shape: 'mint',
+    leaf: '#57b8a2', fruit: '#b8f1e4', fruitDark: '#3f9e8c', flower: '#eafffb',
+    blurb: 'The one crop that laughs at frost.',
+  },
 
-export const CROPS = [
-  {
-    id: 'cloudpea', name: 'Cloudpea', glyph: 'pea',
-    daysToRipe: 2, seedCost: 4, price: 9,
-    seasons: ['Spring', 'Autumn'], hue: '#7ec850', fruit: '#a8e063',
-    blurb: 'Fast and forgiving. A spring favourite.',
+  // Hybrids: bred, never bought. Seed comes from harvesting a crossed crop.
+  sunpea: {
+    id: 'sunpea', name: 'Sunpea', season: 'spring', growSeconds: 55, hybrid: true,
+    parents: ['pippea', 'sunberry'], seedCost: 0, sell: 24, shape: 'pods',
+    leaf: '#57b84d', fruit: '#ffd23e', fruitDark: '#e0a813', flower: '#fffbe0',
+    blurb: 'Pippea speed with a Sunberry glow.',
   },
-  {
-    id: 'sunberry', name: 'Sunberry', glyph: 'berry',
-    daysToRipe: 3, seedCost: 6, price: 14,
-    seasons: ['Spring', 'Summer'], hue: '#e8a13c', fruit: '#ffcf4d',
-    blurb: 'Golden berries that love long days.',
+  emberberry: {
+    id: 'emberberry', name: 'Emberberry', season: 'summer', growSeconds: 68, hybrid: true,
+    parents: ['sunberry', 'emberpepper'], seedCost: 0, sell: 32, shape: 'berries',
+    leaf: '#3f8e4d', fruit: '#ff7a3c', fruitDark: '#c94f16', flower: '#ffe9d6',
+    blurb: 'Sweet heat: berries with a pepper kick.',
   },
-  {
-    id: 'emberpepper', name: 'Emberpepper', glyph: 'pepper',
-    daysToRipe: 4, seedCost: 8, price: 19,
-    seasons: ['Summer', 'Autumn'], hue: '#d95f43', fruit: '#ff7a59',
-    blurb: 'Warm spice for late-summer stews.',
+  mintpea: {
+    id: 'mintpea', name: 'Mintpea', season: 'winter', growSeconds: 58, hybrid: true,
+    parents: ['pippea', 'frostmint'], seedCost: 0, sell: 27, shape: 'mint',
+    leaf: '#4db894', fruit: '#c8f7c5', fruitDark: '#4da34d', flower: '#f2ffea',
+    blurb: 'Cool pods that shrug off the cold.',
   },
-  {
-    id: 'starroot', name: 'Starroot', glyph: 'root',
-    daysToRipe: 5, seedCost: 10, price: 25,
-    seasons: ['Autumn', 'Winter'], hue: '#8f7fd8', fruit: '#c9b8ff',
-    blurb: 'A pale root that sweetens in cold soil.',
+  emberroot: {
+    id: 'emberroot', name: 'Emberroot', season: 'autumn', growSeconds: 105, hybrid: true,
+    parents: ['emberpepper', 'starroot'], seedCost: 0, sell: 50, shape: 'roots',
+    leaf: '#5b7d4f', fruit: '#d96a4f', fruitDark: '#9b3a24', flower: '#ffe0d6',
+    blurb: 'A root that smoulders violet-red.',
   },
-  {
-    id: 'moonmelon', name: 'Moonmelon', glyph: 'melon',
-    daysToRipe: 6, seedCost: 12, price: 33,
-    seasons: ['Summer'], hue: '#5fb8a6', fruit: '#9fe8d8',
-    blurb: 'Slow, heavy, and worth every day.',
+  stargourd: {
+    id: 'stargourd', name: 'Stargourd', season: 'autumn', growSeconds: 130, hybrid: true,
+    parents: ['starroot', 'honeygourd'], seedCost: 0, sell: 72, shape: 'gourds',
+    leaf: '#6f9e3f', fruit: '#c9a0f2', fruitDark: '#8a5fc9', flower: '#f3eaff',
+    blurb: 'Golden rind dusted with starlight.',
   },
-  {
-    id: 'honeygourd', name: 'Honeygourd', glyph: 'gourd',
-    daysToRipe: 7, seedCost: 14, price: 44,
-    seasons: ['Autumn'], hue: '#c98f2e', fruit: '#ffb84d',
-    blurb: 'The festival prize. Plant early in autumn.',
+  frostgourd: {
+    id: 'frostgourd', name: 'Frostgourd', season: 'winter', growSeconds: 112, hybrid: true,
+    parents: ['frostmint', 'honeygourd'], seedCost: 0, sell: 58, shape: 'gourds',
+    leaf: '#57a88a', fruit: '#a8e6f0', fruitDark: '#4f9eb8', flower: '#eaffff',
+    blurb: 'A gourd that ripens in the snow.',
   },
-];
+};
 
-export const CROP_BY_ID = Object.fromEntries(CROPS.map((crop) => [crop.id, crop]));
+export const BASE_CROP_IDS = ['pippea', 'sunberry', 'emberpepper', 'starroot', 'honeygourd', 'frostmint'];
+export const HYBRID_IDS = Object.values(CROPS).filter((c) => c.hybrid).map((c) => c.id);
 
-/** The growth stage (0..3) of a crop that has been growing `ageDays`. */
-export function stageOf(crop, ageDays) {
-  const t = ageDays / crop.daysToRipe;
-  if (t >= 1) return STAGE_RIPE;
-  if (t >= 0.55) return STAGE_GROWING;
-  if (t >= 0.22) return STAGE_SPROUT;
-  return STAGE_SEED;
+// The hybrid two base crops breed, or null when the pair has no cross.
+export function hybridFor(a, b) {
+  for (const id of HYBRID_IDS) {
+    const p = CROPS[id].parents;
+    if ((p[0] === a && p[1] === b) || (p[0] === b && p[1] === a)) return id;
+  }
+  return null;
 }
 
-/** True when the crop thrives in `seasonName` (grows at full speed). */
-export function inSeason(crop, seasonName) {
-  return crop.seasons.includes(seasonName);
+// Growth stage from 0..1 progress: 0 seed, 1 sprout, 2 bloom, 3 ripe.
+export function stageOf(growth) {
+  if (growth >= 1) return 3;
+  if (growth >= 0.55) return 2;
+  if (growth >= 0.22) return 1;
+  return 0;
 }
 
-/** Growth speed multiplier for a crop in a season: 1 in season, slower out. */
-export function seasonGrowthFactor(crop, seasonName) {
-  return inSeason(crop, seasonName) ? 1 : 0.45;
-}
-
-/** Star quality 1..3 from care points gathered while growing. */
-export function qualityStars(carePoints) {
-  if (carePoints >= 6) return 3;
-  if (carePoints >= 3) return 2;
-  return 1;
-}
-
-/** Sale value of one harvested unit at the given star quality. */
-export function harvestValue(crop, stars) {
-  return Math.round(crop.price * (0.7 + 0.3 * stars));
-}
+export const STAGE_NAMES = ['Seed', 'Sprout', 'Bloom', 'Ripe'];

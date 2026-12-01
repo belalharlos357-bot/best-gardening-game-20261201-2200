@@ -1,164 +1,192 @@
-// Deterministic screenshot scenes behind ?shot=cover|spring|harvest|winter.
-// Each scene builds a real garden state through the game's own rules (beds,
-// crops at several stages, inventories, calendar, weather) and freezes the
-// gardener mid-watering, so the frame is what playing the game looks like.
+// Staged screenshot scenes. Each one builds a real world through the same
+// simulation the game runs — beds are planted, bees are set crossing, the
+// gardener is caught mid-water — so every screenshot is an honest render
+// of the game's own code in a rich, late-game state.
 
-import { freshState, applyTool, burst } from './world.js';
-import { bedRect } from './layout.js';
-import { makeQuest } from './quests.js';
+import { createWorld, step, applyTool, spawnBees } from './world.js';
+import { bedCenter } from './config.js';
 
-function setBed(state, index, cropId, ageDays, moisture, care = 4, pests = false) {
-  const bed = state.beds[index];
-  bed.tilled = true;
-  bed.cropId = cropId;
-  bed.ageDays = ageDays;
+function plant(world, i, crop, growth, moisture = 0.8, opts = {}) {
+  const bed = world.beds[i];
+  bed.state = 'planted';
+  bed.crop = crop;
+  bed.growth = growth;
   bed.moisture = moisture;
-  bed.care = care;
-  bed.pests = pests;
+  bed.age = 60;
+  bed.care = opts.care != null ? opts.care : 50;
+  bed.composted = !!opts.composted;
+  bed.crossedWith = opts.crossedWith || null;
+  bed.pest = opts.pest ? { x: bedCenter(i).x + 18, y: bedCenter(i).y - 8, wobble: 1.2 } : null;
+  return bed;
 }
 
-function waterAt(state, bedIndex) {
-  const rect = bedRect(bedIndex);
-  state.gardener.x = rect.cx - 30;
-  state.gardener.y = rect.y + rect.h + 14;
-  state.gardener.tx = state.gardener.x;
-  state.gardener.ty = state.gardener.y;
-  state.gardener.facing = 1;
-  state.gardener.action = 'can';
-  state.gardener.actionT = 0.3;
-  state.tool = 'can';
-  burst(state, rect.cx + 8, rect.cy - 6, 'water', 20);
-  burst(state, rect.cx - 30, rect.cy + 6, 'sparkle', 6);
+function settle(world, seconds = 0.6) {
+  const steps = Math.round(seconds * 60);
+  for (let s = 0; s < steps; s++) step(world, 1 / 60, {});
 }
 
-function stageCover(state) {
-  // Lush mid-summer: every crop at a different growth stage, gardener watering.
-  state.day = 11; state.dayTime = 26; state.weather = 'sun'; state.forecast = 'rain';
-  state.coins = 186; state.reputation = 3; state.stamina = 72;
-  state.seeds = { cloudpea: 5, sunberry: 4, emberpepper: 3, starroot: 2, moonmelon: 2, honeygourd: 1 };
-  state.basket = { sunberry: [{ stars: 3 }, { stars: 2 }], cloudpea: [{ stars: 2 }] };
-  state.upgrades.scarecrow = true;
-  setBed(state, 0, 'moonmelon', 6.2, 0.8, 7);       // ripe melon
-  setBed(state, 1, 'sunberry', 3.1, 0.75, 6);       // ripe berries
-  setBed(state, 2, 'emberpepper', 2.6, 0.7, 5);     // growing peppers
-  setBed(state, 3, 'cloudpea', 0.8, 0.6, 2);        // sprouts
-  setBed(state, 4, 'sunberry', 1.9, 0.85, 5);       // growing berries
-  setBed(state, 5, 'moonmelon', 3.4, 0.9, 6);       // growing melon (being watered)
-  setBed(state, 6, 'emberpepper', 4.1, 0.65, 6);    // ripe peppers
-  setBed(state, 7, 'cloudpea', 2.05, 0.7, 4);       // ripe peas
-  setBed(state, 8, 'starroot', 1.2, 0.55, 3);       // sprouting roots
-  setBed(state, 9, 'honeygourd', 0.4, 0.5, 1);      // seeds just sown
-  setBed(state, 10, 'sunberry', 0.15, 0.65, 1);     // fresh seeds
-  setBed(state, 11, 'emberpepper', 1.4, 0.4, 2, true); // aphids to shoo
-  state.quest = makeQuest(state);
-  state.quest = { villager: 'Baker Bram', cropId: 'sunberry', count: 2, rewardCoins: 42, rewardRep: 2 };
-  state.tutorialStep = 99;
-  waterAt(state, 5);
-  state.toasts = [{ text: 'Watered. The soil darkens with moisture.', until: state.time + 99 }];
-  return '☀️ Summer · watering the terraces';
-}
+function richSummerGarden(seed) {
+  const world = createWorld(seed);
+  world.day = 11; // Summer, day 4
+  world.dayTime = 55;
+  world.weather = 'sun';
+  world.forecast = 'rain';
+  world.coins = 137;
+  world.rep = 6;
+  world.stamina = 17;
+  world.upgrades = { bigcan: true, hive: true, scarecrow: true };
+  spawnBees(world);
+  world.canCharges = 9;
+  world.seeds = { pippea: 3, sunberry: 5, emberpepper: 2, starroot: 1, honeygourd: 0, frostmint: 2, sunpea: 2, emberberry: 1 };
+  world.basket = { sunberry: [3, 2], pippea: [3] };
+  world.discovered = { sunpea: true, emberberry: true };
+  world.order = { crop: 'emberpepper', qty: 3, reward: 98, rep: 2, name: 'Mabel' };
+  world.stats = { earned: 214, harvested: 19, ordersDone: 3, crosses: 4, pestsShooed: 5 };
+  world.log = ['Bees crossed Sunberry × Emberpepper → Emberberry!', 'Harvested Sunberry (★★★). +1 Emberberry seed!'];
 
-function stageSpring(state) {
-  // Early spring planting: fresh tilled beds, first sprouts, calendar day 2.
-  state.day = 2; state.dayTime = 18; state.weather = 'rain'; state.forecast = 'sun';
-  state.coins = 34; state.reputation = 0; state.stamina = 88;
-  state.seeds = { cloudpea: 3, sunberry: 3, emberpepper: 2, starroot: 0, moonmelon: 1, honeygourd: 0 };
-  state.basket = {};
-  state.selectedSeed = 'sunberry';
-  setBed(state, 0, 'cloudpea', 0.9, 0.85, 2);
-  setBed(state, 1, 'sunberry', 0.3, 0.8, 1);
-  setBed(state, 2, 'cloudpea', 0.05, 0.9, 0);
-  setBed(state, 4, 'sunberry', 1.1, 0.75, 3);
-  state.beds[3].tilled = true; state.beds[3].moisture = 0.7;
-  state.beds[5].tilled = true; state.beds[5].moisture = 0.65;
-  state.beds[6].tilled = true; state.beds[6].moisture = 0.6;
-  state.quest = { villager: 'Widow Wren', cropId: 'cloudpea', count: 3, rewardCoins: 41, rewardRep: 1 };
-  state.tutorialStep = 1;
-  const rect = bedRect(3);
-  state.gardener.x = rect.cx - 24; state.gardener.y = rect.y + rect.h + 14;
-  state.gardener.tx = state.gardener.x; state.gardener.ty = state.gardener.y;
-  state.gardener.action = 'seed'; state.gardener.actionT = 0.2;
-  state.tool = 'seed';
-  burst(state, rect.cx, rect.cy, 'leaf', 10);
-  return '🌸 Spring · planting day';
-}
+  // Row 0: ripe + blooming summer crops with a live cross in progress.
+  plant(world, 0, 'sunberry', 1, 0.85, { crossedWith: 'emberberry' });
+  plant(world, 1, 'emberpepper', 0.82, 0.8);
+  plant(world, 2, 'sunberry', 0.7, 0.75);
+  plant(world, 3, 'emberpepper', 0.35, 0.7);
+  plant(world, 4, 'pippea', 1, 0.6);
+  plant(world, 5, 'sunberry', 0.5, 0.9, { composted: true });
+  // Row 1: every growth stage on show.
+  plant(world, 6, 'pippea', 0.08, 0.85);
+  plant(world, 7, 'sunberry', 0.3, 0.8);
+  plant(world, 8, 'emberpepper', 0.62, 0.85);
+  plant(world, 9, 'sunberry', 1, 0.7, { pest: true });
+  plant(world, 10, 'emberberry', 0.66, 0.85, { composted: true });
+  plant(world, 11, 'pippea', 0.45, 0.35);
+  // Row 2: autumn bets planted early + the bed being watered.
+  plant(world, 12, 'starroot', 0.4, 0.8);
+  plant(world, 13, 'honeygourd', 0.25, 0.75);
+  plant(world, 14, 'sunberry', 0.9, 0.3);
+  plant(world, 15, 'emberpepper', 0.55, 0.85);
+  plant(world, 16, 'sunpea', 0.75, 0.8);
+  world.beds[17].state = 'tilled';
+  world.beds[17].moisture = 0.5;
+  // Row 3: mixed late beds.
+  plant(world, 18, 'frostmint', 0.3, 0.7);
+  plant(world, 19, 'sunberry', 0.15, 0.85);
+  plant(world, 20, 'emberpepper', 1, 0.65);
+  plant(world, 21, 'pippea', 0.6, 0.8);
+  world.beds[22].state = 'tilled';
+  world.beds[22].moisture = 0.45;
+  // bed 23 stays grass.
 
-function stageHarvest(state) {
-  // Autumn harvest: basket full of starred crops, order ready to deliver.
-  state.day = 19; state.dayTime = 34; state.weather = 'sun'; state.forecast = 'rain';
-  state.coins = 324; state.reputation = 5; state.stamina = 64;
-  state.seeds = { cloudpea: 2, sunberry: 1, emberpepper: 2, starroot: 3, moonmelon: 0, honeygourd: 2 };
-  state.basket = {
-    honeygourd: [{ stars: 3 }, { stars: 3 }, { stars: 2 }],
-    emberpepper: [{ stars: 3 }, { stars: 2 }],
-    starroot: [{ stars: 2 }],
-  };
-  state.upgrades.scarecrow = true;
-  state.upgrades.bigCan = true;
-  state.upgrades.compost = true;
-  state.totalHarvested = 23;
-  setBed(state, 0, 'honeygourd', 7.2, 0.7, 8);
-  setBed(state, 1, 'emberpepper', 4.2, 0.75, 7);
-  setBed(state, 2, 'starroot', 5.1, 0.8, 6);
-  setBed(state, 3, 'cloudpea', 2.1, 0.65, 4);
-  setBed(state, 4, 'honeygourd', 4.6, 0.7, 5);
-  setBed(state, 5, 'starroot', 2.8, 0.6, 4);
-  setBed(state, 6, 'emberpepper', 2.2, 0.55, 3);
-  setBed(state, 7, 'cloudpea', 0.7, 0.7, 2);
-  setBed(state, 8, 'honeygourd', 1.3, 0.5, 2);
-  setBed(state, 9, 'starroot', 0.2, 0.6, 1);
-  state.beds[10].tilled = true; state.beds[10].moisture = 0.55;
-  state.quest = { villager: 'Miller Moss', cropId: 'honeygourd', count: 3, rewardCoins: 198, rewardRep: 2 };
-  state.tutorialStep = 99;
-  const rect = bedRect(0);
-  state.gardener.x = rect.cx + 26; state.gardener.y = rect.y + rect.h + 14;
-  state.gardener.tx = state.gardener.x; state.gardener.ty = state.gardener.y;
-  state.gardener.facing = -1;
-  state.gardener.action = 'hand'; state.gardener.actionT = 0.3;
-  state.tool = 'hand';
-  burst(state, rect.cx, rect.cy - 10, 'sparkle', 18);
-  state.toasts = [{ text: 'Harvested Honeygourd ★★★! Sell it at the market stall.', until: state.time + 99 }];
-  return '🍂 Autumn · harvest festival season';
-}
+  settle(world, 0.4);
 
-function stageWinter(state) {
-  // Winter under glass: snow, greenhouse crops, festival score on show.
-  state.day = 28; state.dayTime = 22; state.weather = 'frost'; state.forecast = 'sun';
-  state.coins = 512; state.reputation = 8; state.stamina = 80;
-  state.seeds = { cloudpea: 1, sunberry: 0, emberpepper: 0, starroot: 4, moonmelon: 0, honeygourd: 1 };
-  state.basket = { starroot: [{ stars: 3 }, { stars: 3 }], honeygourd: [{ stars: 3 }] };
-  state.upgrades = { bigCan: true, sprinkler: true, scarecrow: true, greenhouse: true, compost: true };
-  state.totalHarvested = 41; state.totalEarned = 640;
-  setBed(state, 0, 'starroot', 5.2, 0.75, 7);
-  setBed(state, 1, 'starroot', 3.4, 0.7, 5);
-  setBed(state, 2, 'cloudpea', 1.6, 0.65, 4);
-  setBed(state, 3, 'starroot', 0.9, 0.6, 2);
-  setBed(state, 4, 'honeygourd', 5.8, 0.7, 6);
-  setBed(state, 5, 'starroot', 2.2, 0.65, 4);
-  setBed(state, 6, 'cloudpea', 0.4, 0.55, 1);
-  setBed(state, 7, 'starroot', 4.4, 0.7, 6);
-  setBed(state, 8, 'honeygourd', 2.6, 0.6, 3);
-  setBed(state, 9, 'starroot', 1.5, 0.5, 2);
-  state.quest = { villager: 'Tinker Tova', cropId: 'starroot', count: 2, rewardCoins: 75, rewardRep: 2 };
-  state.tutorialStep = 99;
-  waterAt(state, 1);
-  state.festival = { score: 512 + 8 * 12 + 41 * 2, rank: 'Master of Moonpetal', year: 1 };
-  return '❄️ Winter · greenhouse & festival';
-}
-
-const SCENES = { cover: stageCover, spring: stageSpring, harvest: stageHarvest, winter: stageWinter };
-
-/** Build the named screenshot scene; returns { state, label }. */
-export function stageShot(name, seed = 7) {
-  const state = freshState(seed);
-  const stage = SCENES[name] ?? stageCover;
-  const label = stage(state);
-  // Run the real rules a few steps so particles and sway settle into place.
-  for (let i = 0; i < 30; i += 1) {
-    state.time += 1 / 30;
-    for (const p of state.particles) { p.x += p.vx / 30; p.y += p.vy / 30; p.vy += (p.gravity ?? 0) / 30; p.life -= 1 / 30; }
-    state.particles = state.particles.filter((p) => p.life > 0);
+  // Force a bee mid-cross between beds 1 and 2 (Emberpepper x Sunberry).
+  const bee = world.bees[0];
+  bee.pair = [1, 2, 'emberberry'];
+  bee.progress = 1.8; // of 3s with the hive
+  bee.leg = 1;
+  const c1 = bedCenter(1);
+  bee.x = c1.x + 40;
+  bee.y = c1.y - 34;
+  bee.pollen = true;
+  for (let bi = 1; bi < world.bees.length; bi++) {
+    world.bees[bi].pair = null;
+    world.bees[bi].progress = 0;
+    world.bees[bi].pollen = false;
   }
-  void applyTool;
-  return { state, label };
+  const bee2 = world.bees[1];
+  bee2.x = 640;
+  bee2.y = 300;
+  bee2.tx = 700;
+  bee2.ty = 280;
+  world.bees[2].x = 300;
+  world.bees[2].y = 470;
+  world.bees[3].x = 760;
+  world.bees[3].y = 180;
+
+  // Gardener caught mid-water on bed 14 (thirsty Sunberry).
+  const c14 = bedCenter(14);
+  world.gardener.x = c14.x - 6;
+  world.gardener.y = c14.y + 56;
+  world.gardener.tool = 'can';
+  world.gardener.seed = 'sunberry';
+  world.gardener.facing = 1;
+  world.gardener.actionTimer = 0.4;
+  world.gardener.actionBed = 14;
+  world.beds[14].waterFx = 0.8;
+  world.beds[14].moisture = 0.62;
+  return world;
+}
+
+export function buildShot(name, seed) {
+  if (name === 'cover') {
+    return { world: richSummerGarden(seed), screen: 'play' };
+  }
+  if (name === 'title') {
+    return { world: richSummerGarden(seed), screen: 'title' };
+  }
+  if (name === 'breeding') {
+    const world = richSummerGarden(seed);
+    world.day = 12;
+    world.coins = 164;
+    world.discovered = { sunpea: true, emberberry: true, mintpea: true };
+    world.seeds.emberberry = 3;
+    world.seeds.mintpea = 2;
+    world.log = ['Bees crossed Pippea × Frostmint → Mintpea!', 'Harvested Emberpepper (★★★). +2 Emberberry seed!'];
+    // A second cross nearly done, gardener watching with the seed pouch.
+    const bee = world.bees[0];
+    bee.progress = 2.7;
+    const c2 = bedCenter(2);
+    bee.x = c2.x - 24;
+    bee.y = c2.y - 40;
+    const c8 = bedCenter(8);
+    world.gardener.x = c8.x + 30;
+    world.gardener.y = c8.y + 58;
+    world.gardener.tool = 'seeds';
+    world.gardener.seed = 'emberberry';
+    world.gardener.actionTimer = 0;
+    world.gardener.actionBed = null;
+    world.beds[14].waterFx = 0;
+    return { world, screen: 'play', banner: { x: 430, y: 106, text: '✿ NEW CROSS: Emberberry! ✿', color: '#e6dcff' } };
+  }
+  if (name === 'festival') {
+    const world = createWorld(seed);
+    world.day = 27;
+    world.dayTime = 70;
+    world.weather = 'sun';
+    world.forecast = 'frost';
+    world.coins = 388;
+    world.rep = 18;
+    world.upgrades = { bigcan: true, hive: true, scarecrow: true, compostbin: true, sprinkler: true, greenhouse: true };
+    spawnBees(world);
+    world.canCharges = 12;
+    world.seeds = { pippea: 2, sunberry: 3, emberpepper: 1, starroot: 2, honeygourd: 1, frostmint: 4, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, stargourd: 1 };
+    world.basket = { honeygourd: [3, 3], starroot: [3], stargourd: [3] };
+    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, stargourd: true };
+    world.stats = { earned: 2418, harvested: 88, ordersDone: 9, crosses: 11, pestsShooed: 14 };
+    const autumnBeds = [
+      ['honeygourd', 1], ['starroot', 1], ['stargourd', 0.9], ['emberroot', 0.8], ['starroot', 0.65], ['honeygourd', 0.7],
+      ['frostmint', 0.6], ['emberpepper', 0.85], ['starroot', 1], ['honeygourd', 0.5], ['mintpea', 0.75], ['sunberry', 0.4],
+      ['starroot', 0.3], ['stargourd', 1], ['emberroot', 0.55], ['frostmint', 0.9], ['honeygourd', 0.85], ['starroot', 0.45],
+      ['pippea', 0.5], ['frostmint', 0.35], ['emberroot', 1], ['starroot', 0.7], ['mintpea', 0.6], ['honeygourd', 0.3],
+    ];
+    autumnBeds.forEach(([crop, growth], i) => plant(world, i, crop, growth, 0.8, { composted: i % 3 === 0 }));
+    settle(world, 0.4);
+    const c = bedCenter(9);
+    world.gardener.x = c.x;
+    world.gardener.y = c.y + 56;
+    world.gardener.tool = 'harvest';
+    world.gardener.seed = 'stargourd';
+    // End the year: sleep through day 28 into the festival.
+    world.day = 28;
+    step(world, 1 / 60, { sleep: true });
+    return { world, screen: 'festival' };
+  }
+  // Fallback: a fresh garden after a few honest actions.
+  const world = createWorld(seed);
+  world.gardener.tool = 'hoe';
+  applyTool(world, 7, 'hoe');
+  applyTool(world, 8, 'hoe');
+  world.gardener.seed = 'pippea';
+  applyTool(world, 7, 'seeds');
+  applyTool(world, 7, 'can');
+  settle(world, 1);
+  return { world, screen: 'play' };
 }

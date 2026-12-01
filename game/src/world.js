@@ -1,244 +1,619 @@
-// The garden world: twelve terraced beds, the gardener, and the rules that
-// turn tools into tilled soil, planted seeds, watered crops and harvests.
-// Soil moisture and care carry between days, so yesterday's watering matters.
+// The pure simulation: beds, moisture, growth, bees and cross-pollination,
+// pests, weather, seasons, orders and the year-end festival. No DOM, no
+// canvas — the same code runs in the browser, the bot test and the staged
+// screenshot scenes, and replays identically from a seed.
 
-import { CROP_BY_ID, stageOf, seasonGrowthFactor, qualityStars, harvestValue, STAGE_RIPE } from './crops.js';
-import { seasonOfDay, dayOfSeason, isFestivalDay, festivalScore, festivalRank } from './seasons.js';
-import { rollWeather, applyWeatherToBeds, WEATHER } from './weather.js';
-import { maybeSpawnPests, pestsEatCrops } from './pests.js';
-import { makeQuest } from './quests.js';
+import {
+  COLS, ROWS, TUNING, SEASONS, DAYS_PER_SEASON, YEAR_DAYS,
+  WEATHER_ODDS, UPGRADES, bedCenter, WELL,
+} from './config.js';
+import { CROPS, BASE_CROP_IDS, hybridFor, stageOf } from './crops.js';
+import { makeRng, clamp, dist } from './random.js';
 
-export const COLS = 4;
-export const ROWS = 3;
-export const DAY_SECONDS = 75; // one in-game day of real time
-export const MAX_STAMINA = 100;
+const BED_COUNT = COLS * ROWS;
 
-export const TOOLS = [
-  { id: 'hoe', name: 'Hoe', icon: '⛏️', key: '1', hint: 'Till an empty bed' },
-  { id: 'can', name: 'Watering Can', icon: '🪣', key: '2', hint: 'Water a bed' },
-  { id: 'seed', name: 'Plant Seeds', icon: '🌱', key: '3', hint: 'Sow the selected seed' },
-  { id: 'feed', name: 'Compost', icon: '🧺', key: '4', hint: 'Feed a growing crop' },
-  { id: 'hand', name: 'Harvest', icon: '✋', key: '5', hint: 'Pick a ripe crop' },
-  { id: 'shoo', name: 'Shoo Pests', icon: '🪶', key: '6', hint: 'Chase aphids away' },
-];
-
-export function makeRng(seed) {
-  let s = (seed >>> 0) || 1;
-  return function rng() {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
+export function neighbours(i) {
+  const col = i % COLS;
+  const row = Math.floor(i / COLS);
+  const out = [];
+  if (col > 0) out.push(i - 1);
+  if (col < COLS - 1) out.push(i + 1);
+  if (row > 0) out.push(i - COLS);
+  if (row < ROWS - 1) out.push(i + COLS);
+  return out;
 }
 
-export function makeBed(index) {
+export function seasonIndexOfDay(day) {
+  return Math.min(3, Math.floor((day - 1) / DAYS_PER_SEASON));
+}
+
+function freshBed() {
   return {
-    index, tilled: false, cropId: null, ageDays: 0,
-    moisture: 0.45, care: 0, fed: false, pests: false, frostBitten: false,
+    state: 'grass', // grass | tilled | planted
+    crop: null,
+    growth: 0,
+    moisture: 0.35,
+    care: 0, // seconds spent well-tended
+    age: 0,
+    composted: false,
+    crossedWith: null, // hybrid id this crop was crossed into
+    pest: null, // { x, y, wobble } aphid beetle on this bed
+    synergy: false,
+    wilted: false,
+    waterFx: 0, // seconds of watering animation left (render hint)
   };
 }
 
-export function freshState(seed = 7) {
+function rollWeather(rng, seasonId) {
+  return rng.weighted(['sun', 'rain', 'drought', 'frost'], WEATHER_ODDS[seasonId]);
+}
+
+function makeOrder(rng, day) {
+  const seasonId = SEASONS[seasonIndexOfDay(day)].id;
+  const inSeason = BASE_CROP_IDS.filter((id) => CROPS[id].season === seasonId);
+  const crop = inSeason.length && rng.chance(0.7) ? rng.pick(inSeason) : rng.pick(BASE_CROP_IDS);
+  const qty = rng.int(2, 4);
+  const reward = Math.round(CROPS[crop].sell * qty * 1.8) + 6;
+  return { crop, qty, reward, rep: 2, name: rng.pick(['Mabel', 'Old Tom', 'Priya', 'June', 'Felix', 'Ana']) };
+}
+
+export function createWorld(seed) {
   const rng = makeRng(seed);
-  const state = {
-    seed, rng, time: 0, day: 1, dayTime: 0,
-    coins: 40, reputation: 0, stamina: MAX_STAMINA,
-    beds: Array.from({ length: COLS * ROWS }, (_, i) => makeBed(i)),
-    seeds: { cloudpea: 4, sunberry: 3, emberpepper: 2, starroot: 0, moonmelon: 1, honeygourd: 0 },
-    basket: {}, // cropId -> [{stars}] harvested units
-    tool: 'hoe', selectedSeed: 'cloudpea',
-    weather: 'sun', forecast: 'sun',
-    upgrades: { bigCan: false, sprinkler: false, scarecrow: false, greenhouse: false, compost: false },
-    quest: null, totalHarvested: 0, totalEarned: 0,
-    gardener: { x: 640, y: 470, tx: 640, ty: 470, action: null, actionT: 0, facing: 1 },
-    particles: [], toasts: [], festival: null, tutorialStep: 0,
-    dayStartedAt: 0,
+  const beds = [];
+  for (let i = 0; i < BED_COUNT; i++) beds.push(freshBed());
+  const world = {
+    rng,
+    time: 0,
+    day: 1,
+    dayTime: 0,
+    weather: 'sun',
+    forecast: 'sun',
+    coins: TUNING.startCoins,
+    rep: 0,
+    stamina: TUNING.staminaPerDay,
+    canCharges: TUNING.canCapacity,
+    beds,
+    gardener: {
+      x: 430, y: 640, tx: null, ty: null, pendingBed: null, pendingTool: null,
+      tool: 'can', seed: 'pippea', facing: 1, walkPhase: 0, moving: false,
+      actionTimer: 0, actionBed: null,
+    },
+    seeds: { pippea: 4, sunberry: 2, emberpepper: 0, starroot: 0, honeygourd: 0, frostmint: 1 },
+    basket: {}, // cropId -> [stars, ...]
+    order: makeOrder(rng, 1),
+    upgrades: {},
+    discovered: {}, // hybridId -> true
+    bees: [],
+    log: ['Welcome to Beesong Hollow. Till a bed with the hoe (1).'],
+    stats: { earned: 0, harvested: 0, ordersDone: 0, crosses: 0, pestsShooed: 0 },
+    festival: null,
+    events: [],
   };
-  state.weather = rollWeather(seasonOfDay(1).name, rng);
-  state.forecast = rollWeather(seasonOfDay(2).name, rng);
-  state.quest = makeQuest(state);
-  return state;
+  world.forecast = rollWeather(rng, 'spring');
+  spawnBees(world);
+  return world;
 }
 
-export function basketCount(state, cropId) {
-  return (state.basket[cropId] ?? []).length;
+function beeCount(world) {
+  return world.upgrades.hive ? 4 : 2;
 }
 
-export function basketTotal(state) {
-  return Object.values(state.basket).reduce((sum, list) => sum + list.length, 0);
-}
-
-export function bedStage(bed) {
-  if (!bed.cropId) return -1;
-  return stageOf(CROP_BY_ID[bed.cropId], bed.ageDays);
-}
-
-function spendStamina(state, amount) {
-  if (state.stamina < amount) return false;
-  state.stamina -= amount;
-  return true;
-}
-
-export function toast(state, text, seconds = 4) {
-  state.toasts.push({ text, until: state.time + seconds });
-  if (state.toasts.length > 3) state.toasts.shift();
-}
-
-/** Apply the selected tool to a bed. Returns a short result message or null. */
-export function applyTool(state, bedIndex) {
-  const bed = state.beds[bedIndex];
-  const tool = state.tool;
-  if (tool === 'hoe') {
-    if (bed.cropId) return 'That bed is already planted.';
-    if (bed.tilled) return 'Already tilled and ready.';
-    if (!spendStamina(state, 6)) return 'Too tired — sleep to rest.';
-    bed.tilled = true; bed.moisture = Math.max(bed.moisture, 0.35);
-    return 'Bed tilled. Now plant a seed (key 3).';
-  }
-  if (tool === 'seed') {
-    if (!bed.tilled) return 'Till the bed first (key 1).';
-    if (bed.cropId) return 'Something is already growing here.';
-    const cropId = state.selectedSeed;
-    if ((state.seeds[cropId] ?? 0) <= 0) return `No ${CROP_BY_ID[cropId].name} seeds — buy more on the right.`;
-    if (!spendStamina(state, 4)) return 'Too tired — sleep to rest.';
-    state.seeds[cropId] -= 1;
-    bed.cropId = cropId; bed.ageDays = 0; bed.care = 0; bed.fed = false; bed.frostBitten = false;
-    return `${CROP_BY_ID[cropId].name} planted. Water it daily!`;
-  }
-  if (tool === 'can') {
-    if (!spendStamina(state, 3)) return 'Too tired — sleep to rest.';
-    const targets = state.upgrades.bigCan
-      ? state.beds.filter((b) => Math.abs(b.index % COLS - bedIndex % COLS) + Math.abs(Math.floor(b.index / COLS) - Math.floor(bedIndex / COLS)) <= 1)
-      : [bed];
-    for (const b of targets) { b.moisture = Math.min(1, b.moisture + 0.55); if (b.cropId) b.care += 1; }
-    return state.upgrades.bigCan ? 'Watered this bed and its neighbours.' : 'Watered. The soil darkens with moisture.';
-  }
-  if (tool === 'feed') {
-    if (!bed.cropId) return 'Nothing growing to feed.';
-    if (bed.fed) return 'Already fed today.';
-    if (!spendStamina(state, 3)) return 'Too tired — sleep to rest.';
-    bed.fed = true; bed.care += state.upgrades.compost ? 3 : 2; bed.ageDays += 0.15;
-    return 'Compost worked in. This crop will shine.';
-  }
-  if (tool === 'hand') {
-    if (!bed.cropId) return 'Nothing to pick here.';
-    if (bedStage(bed) !== STAGE_RIPE) return 'Not ripe yet — give it more days.';
-    if (!spendStamina(state, 4)) return 'Too tired — sleep to rest.';
-    const crop = CROP_BY_ID[bed.cropId];
-    const stars = qualityStars(bed.care);
-    (state.basket[bed.cropId] ??= []).push({ stars });
-    state.totalHarvested += 1;
-    const wasCrop = bed.cropId;
-    bed.cropId = null; bed.ageDays = 0; bed.care = 0; bed.fed = false; bed.pests = false; bed.tilled = true;
-    return `Harvested ${crop.name} ${'★'.repeat(stars)}! Sell it at the market stall. (${wasCrop})`;
-  }
-  if (tool === 'shoo') {
-    if (!bed.pests) return 'No pests here.';
-    if (!spendStamina(state, 2)) return 'Too tired — sleep to rest.';
-    bed.pests = false; bed.care += 1;
-    return 'Aphids shooed away!';
-  }
-  return null;
-}
-
-/** Advance the world by dt seconds of real time. */
-export function stepWorld(state, dt) {
-  state.time += dt;
-  state.dayTime += dt;
-  const dayFraction = dt / DAY_SECONDS;
-  const season = seasonOfDay(state.day);
-  const weatherFactor = WEATHER[state.weather].growthFactor;
-
-  for (const bed of state.beds) {
-    // Soil slowly dries; rain keeps it wet.
-    bed.moisture = Math.max(0, bed.moisture - dayFraction * (state.weather === 'rain' ? -0.4 : 0.22));
-    if (!bed.cropId) continue;
-    const crop = CROP_BY_ID[bed.cropId];
-    const moistureFactor = bed.moisture > 0.25 ? 1 : 0.35;
-    const greenhouseFactor = state.upgrades.greenhouse ? 1.15 : 1;
-    bed.ageDays += dayFraction * seasonGrowthFactor(crop, season.name) * weatherFactor * moistureFactor * greenhouseFactor;
-    if (bed.pests) bed.care = Math.max(0, bed.care - dayFraction * 0.5);
-  }
-
-  if (state.upgrades.sprinkler) {
-    for (const bed of state.beds) bed.moisture = Math.min(1, bed.moisture + dayFraction * 0.3);
-  }
-
-  // Gardener walks toward target, then plays the tool animation.
-  const g = state.gardener;
-  const dx = g.tx - g.x; const dy = g.ty - g.y;
-  const dist = Math.hypot(dx, dy);
-  if (dist > 4) {
-    const speed = 260 * dt;
-    g.x += (dx / dist) * Math.min(speed, dist);
-    g.y += (dy / dist) * Math.min(speed, dist);
-    g.facing = dx >= 0 ? 1 : -1;
-  } else if (g.action) {
-    g.actionT += dt;
-    if (g.actionT > 0.9) { g.action = null; g.actionT = 0; }
-  }
-
-  stepParticles(state, dt);
-  if (state.dayTime >= DAY_SECONDS) endDay(state);
-}
-
-export function stepParticles(state, dt) {
-  for (const p of state.particles) {
-    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.gravity ?? 0) * dt; p.life -= dt;
-  }
-  state.particles = state.particles.filter((p) => p.life > 0);
-}
-
-export function burst(state, x, y, kind, count = 14) {
-  for (let i = 0; i < count; i += 1) {
-    state.particles.push({
-      x, y, kind, life: 0.5 + state.rng() * 0.7,
-      vx: (state.rng() - 0.5) * 120, vy: -40 - state.rng() * 90, gravity: kind === 'water' ? 260 : 30,
+export function spawnBees(world) {
+  world.bees = [];
+  for (let i = 0; i < beeCount(world); i++) {
+    world.bees.push({
+      x: 200 + i * 90, y: 130, tx: 200 + i * 90, ty: 130,
+      pair: null, progress: 0, leg: 0, wobble: world.rng.range(0, 6.28), pollen: false,
     });
   }
 }
 
-/** End the day: weather lands, pests act, frost bites, a new day begins. */
-export function endDay(state) {
-  applyWeatherToBeds(state.beds, state.weather);
-  pestsEatCrops(state);
-  maybeSpawnPests(state);
-  if (state.weather === 'frost' && !state.upgrades.greenhouse) {
-    for (const bed of state.beds) {
-      if (bed.cropId && bedStage(bed) < STAGE_RIPE) { bed.ageDays = Math.max(0, bed.ageDays - 0.4); bed.frostBitten = true; }
+export function seasonOf(world) {
+  return SEASONS[seasonIndexOfDay(world.day)];
+}
+
+export function canCapacity(world) {
+  return world.upgrades.bigcan ? TUNING.bigCanCapacity : TUNING.canCapacity;
+}
+
+function pushLog(world, msg) {
+  world.log.push(msg);
+  if (world.log.length > 4) world.log.shift();
+}
+
+function emit(world, ev) {
+  world.events.push(ev);
+}
+
+// --- tool actions ---------------------------------------------------------
+
+export function applyTool(world, bedIdx, tool) {
+  const bed = world.beds[bedIdx];
+  const g = world.gardener;
+  if (world.festival) return 'The year is over — press R for a new year.';
+  if (world.stamina <= 0) return 'Too tired. Sleep (Enter) to start a new day.';
+  const spend = () => { world.stamina -= 1; };
+
+  if (tool === 'hoe') {
+    if (bed.state !== 'grass') return 'That bed is already tilled.';
+    bed.state = 'tilled';
+    spend();
+    emit(world, { kind: 'till', bed: bedIdx });
+    return 'Tilled. Now sow seeds (2).';
+  }
+  if (tool === 'seeds') {
+    if (bed.state === 'grass') return 'Till the bed first (hoe, 1).';
+    if (bed.state === 'planted') return 'Something is already growing here.';
+    const seedId = g.seed;
+    if ((world.seeds[seedId] || 0) <= 0) return 'No ' + CROPS[seedId].name + ' seeds. Buy more in the Seed Inventory.';
+    world.seeds[seedId] -= 1;
+    bed.state = 'planted';
+    bed.crop = seedId;
+    bed.growth = 0.01;
+    bed.care = 0;
+    bed.age = 0;
+    bed.composted = false;
+    bed.crossedWith = null;
+    bed.pest = null;
+    spend();
+    emit(world, { kind: 'sow', bed: bedIdx, crop: seedId });
+    return 'Sowed ' + CROPS[seedId].name + '. Water it with the can (3).';
+  }
+  if (tool === 'can') {
+    if (world.canCharges <= 0) return 'The can is empty — walk to the well to refill.';
+    world.canCharges -= 1;
+    bed.moisture = clamp(bed.moisture + TUNING.waterAmount, 0, 1);
+    bed.waterFx = 0.9;
+    if (world.upgrades.bigcan) {
+      for (const n of neighbours(bedIdx)) {
+        world.beds[n].moisture = clamp(world.beds[n].moisture + TUNING.neighbourSplash, 0, 1);
+        world.beds[n].waterFx = Math.max(world.beds[n].waterFx, 0.5);
+      }
     }
-    toast(state, 'Frost nipped the young crops. A greenhouse would protect them.', 5);
+    spend();
+    emit(world, { kind: 'water', bed: bedIdx });
+    return bed.state === 'planted' ? 'Watered. Dark soil means a happy crop.' : 'Watered the soil.';
   }
-  for (const bed of state.beds) bed.fed = false;
-  state.day += 1;
-  state.dayTime = 0;
-  state.stamina = MAX_STAMINA;
-  state.weather = state.forecast;
-  state.forecast = rollWeather(seasonOfDay(state.day + 1).name, state.rng);
-  const season = seasonOfDay(state.day);
-  toast(state, `Day ${state.day} — ${season.name} ${dayOfSeason(state.day)}. ${WEATHER[state.weather].name} today.`, 4.5);
-  if (isFestivalDay(state.day - 1)) {
-    const score = festivalScore(state);
-    state.festival = { score, rank: festivalRank(score), year: Math.floor((state.day - 2) / 28) + 1 };
-    toast(state, `🎉 Year-end festival! Score ${score} — ${state.festival.rank}.`, 7);
+  if (tool === 'compost') {
+    if (bed.state !== 'planted') return 'Compost feeds a growing crop.';
+    if (bed.composted) return 'Already composted.';
+    const cost = world.upgrades.compostbin ? 0 : TUNING.compostCost;
+    if (world.coins < cost) return 'Compost costs ' + cost + ' coins.';
+    world.coins -= cost;
+    bed.composted = true;
+    bed.care += 6;
+    spend();
+    emit(world, { kind: 'compost', bed: bedIdx });
+    return 'Composted: faster growth, better quality.';
   }
-  if (!state.quest) state.quest = makeQuest(state);
+  if (tool === 'harvest') {
+    if (bed.state !== 'planted') return 'Nothing to harvest here.';
+    if (stageOf(bed.growth) < 3) return CROPS[bed.crop].name + ' is not ripe yet.';
+    return harvestBed(world, bedIdx);
+  }
+  if (tool === 'shoo') {
+    if (!bed.pest) return 'No pests here.';
+    bed.pest = null;
+    world.stats.pestsShooed += 1;
+    spend();
+    emit(world, { kind: 'pop', bed: bedIdx });
+    return 'Flicked the aphid beetle away!';
+  }
+  return '';
 }
 
-export function sellBasket(state) {
-  let earned = 0; let units = 0;
-  for (const [cropId, list] of Object.entries(state.basket)) {
-    for (const unit of list) { earned += harvestValue(CROP_BY_ID[cropId], unit.stars); units += 1; }
-  }
-  if (units === 0) return 'Your basket is empty — harvest ripe crops first.';
-  state.basket = {};
-  state.coins += earned; state.totalEarned += earned;
-  return `Sold ${units} crops for ${earned} coins at the market stall!`;
+function starsFor(bed) {
+  const ratio = bed.age > 0 ? bed.care / bed.age : 0;
+  let score = ratio + (bed.composted ? 0.15 : 0) + (bed.crossedWith ? 0.2 : 0);
+  if (score >= 0.78) return 3;
+  if (score >= 0.48) return 2;
+  return 1;
 }
 
-export function buySeed(state, cropId) {
-  const crop = CROP_BY_ID[cropId];
-  if (state.coins < crop.seedCost) return `Not enough coins for ${crop.name} seed (${crop.seedCost}).`;
-  state.coins -= crop.seedCost;
-  state.seeds[cropId] = (state.seeds[cropId] ?? 0) + 1;
-  return `Bought a ${crop.name} seed.`;
+function harvestBed(world, bedIdx) {
+  const bed = world.beds[bedIdx];
+  const cropId = bed.crop;
+  const stars = starsFor(bed);
+  if (!world.basket[cropId]) world.basket[cropId] = [];
+  world.basket[cropId].push(stars);
+  world.stats.harvested += 1;
+  let msg = 'Harvested ' + CROPS[cropId].name + ' (' + '★'.repeat(stars) + ').';
+  if (bed.crossedWith) {
+    const hybridId = bed.crossedWith;
+    const got = world.rng.int(1, 2);
+    world.seeds[hybridId] = (world.seeds[hybridId] || 0) + got;
+    msg += ' Bees crossed it — +' + got + ' ' + CROPS[hybridId].name + ' seed!';
+    emit(world, { kind: 'hybridSeed', bed: bedIdx, hybrid: hybridId, count: got });
+  }
+  emit(world, { kind: 'harvest', bed: bedIdx, crop: cropId, stars });
+  bed.state = 'tilled';
+  bed.crop = null;
+  bed.growth = 0;
+  bed.care = 0;
+  bed.age = 0;
+  bed.composted = false;
+  bed.crossedWith = null;
+  bed.pest = null;
+  bed.moisture = clamp(bed.moisture * 0.6, 0, 1);
+  world.stamina -= 1;
+  return msg;
+}
+
+// --- economy ---------------------------------------------------------------
+
+export function basketValue(world) {
+  let total = 0;
+  for (const [cropId, list] of Object.entries(world.basket)) {
+    for (const stars of list) total += Math.round(CROPS[cropId].sell * TUNING.starMul[stars - 1]);
+  }
+  return total;
+}
+
+export function basketCount(world) {
+  let n = 0;
+  for (const list of Object.values(world.basket)) n += list.length;
+  return n;
+}
+
+export function sellBasket(world) {
+  const value = basketValue(world);
+  if (value <= 0) return 'The basket is empty.';
+  world.coins += value;
+  world.stats.earned += value;
+  world.basket = {};
+  emit(world, { kind: 'coin', amount: value });
+  return 'Sold the harvest for ' + value + ' coins.';
+}
+
+export function deliverOrder(world) {
+  const order = world.order;
+  if (!order) return 'No order today.';
+  const list = world.basket[order.crop] || [];
+  if (list.length < order.qty) {
+    return order.name + ' wants ' + order.qty + ' ' + CROPS[order.crop].name + ' — you have ' + list.length + '.';
+  }
+  list.sort((a, b) => a - b);
+  list.splice(0, order.qty);
+  if (list.length === 0) delete world.basket[order.crop];
+  world.coins += order.reward;
+  world.stats.earned += order.reward;
+  world.rep += order.rep;
+  world.stats.ordersDone += 1;
+  emit(world, { kind: 'coin', amount: order.reward });
+  const msg = 'Order delivered to ' + order.name + ': +' + order.reward + ' coins, +' + order.rep + ' reputation.';
+  world.order = makeOrder(world.rng, world.day);
+  return msg;
+}
+
+export function buySeed(world, cropId) {
+  const crop = CROPS[cropId];
+  if (!crop || crop.hybrid) return 'Hybrid seed is bred by bees, never sold.';
+  if (world.coins < crop.seedCost) return 'Need ' + crop.seedCost + ' coins for ' + crop.name + ' seed.';
+  world.coins -= crop.seedCost;
+  world.seeds[cropId] = (world.seeds[cropId] || 0) + 1;
+  emit(world, { kind: 'buy', crop: cropId });
+  return 'Bought ' + crop.name + ' seed.';
+}
+
+export function buyUpgrade(world, upgradeId) {
+  const up = UPGRADES.find((u) => u.id === upgradeId);
+  if (!up) return '';
+  if (world.upgrades[upgradeId]) return up.name + ' is already built.';
+  if (world.coins < up.cost) return up.name + ' costs ' + up.cost + ' coins.';
+  world.coins -= up.cost;
+  world.upgrades[upgradeId] = true;
+  if (upgradeId === 'bigcan') world.canCharges = canCapacity(world);
+  if (upgradeId === 'hive') spawnBees(world);
+  emit(world, { kind: 'upgrade', id: upgradeId });
+  return 'Built: ' + up.name + '. ' + up.blurb + '.';
+}
+
+// --- day cycle -------------------------------------------------------------
+
+function endDay(world) {
+  // Crows steal one ripe crop overnight unless a scarecrow stands guard.
+  if (!world.upgrades.scarecrow) {
+    const ripe = world.beds.map((b, i) => (b.state === 'planted' && stageOf(b.growth) === 3 ? i : -1)).filter((i) => i >= 0);
+    if (ripe.length && world.rng.chance(0.55)) {
+      const i = world.rng.pick(ripe);
+      const stolen = world.beds[i].crop;
+      world.beds[i].state = 'tilled';
+      world.beds[i].crop = null;
+      world.beds[i].growth = 0;
+      emit(world, { kind: 'crow', bed: i, crop: stolen });
+      pushLog(world, 'A crow stole your ripe ' + CROPS[stolen].name + ' overnight!');
+    }
+  }
+  world.day += 1;
+  world.dayTime = 0;
+  world.stamina = TUNING.staminaPerDay;
+  world.canCharges = canCapacity(world);
+  world.weather = world.forecast;
+  if (world.day > YEAR_DAYS) {
+    finishYear(world);
+    return;
+  }
+  world.forecast = rollWeather(world.rng, seasonOf(world).id);
+  if (world.upgrades.sprinkler) {
+    for (const bed of world.beds) bed.moisture = clamp(bed.moisture + 0.45, 0, 1);
+    pushLog(world, 'The sprinkler line watered every bed at dawn.');
+  }
+  if (!world.order) world.order = makeOrder(world.rng, world.day);
+  emit(world, { kind: 'day', day: world.day });
+  pushLog(world, 'Day ' + world.day + ' — ' + seasonOf(world).name + ', ' + world.weather + '.');
+}
+
+function finishYear(world) {
+  const hybrids = Object.keys(world.discovered).length;
+  const score = world.stats.earned + world.rep * 15 + hybrids * 40 + world.stats.harvested * 2;
+  let rank = 'Seedling Keeper';
+  if (score >= 4500) rank = 'Grand Beekeeper of the Hollow';
+  else if (score >= 2600) rank = 'Master Gardener';
+  else if (score >= 1400) rank = 'Seasoned Grower';
+  else if (score >= 600) rank = 'Green Thumb';
+  world.festival = { score, rank, hybrids };
+  emit(world, { kind: 'festival' });
+  pushLog(world, 'The Harvest Festival! Score ' + score + ' — ' + rank + '.');
+}
+
+// --- bees and cross-pollination ---------------------------------------------
+
+function crossablePairs(world) {
+  const pairs = [];
+  for (let i = 0; i < BED_COUNT; i++) {
+    const a = world.beds[i];
+    if (a.state !== 'planted' || stageOf(a.growth) < 2 || a.crossedWith) continue;
+    for (const j of neighbours(i)) {
+      if (j <= i) continue;
+      const b = world.beds[j];
+      if (b.state !== 'planted' || stageOf(b.growth) < 2 || b.crossedWith) continue;
+      if (a.crop === b.crop) continue;
+      const hybrid = hybridFor(a.crop, b.crop);
+      if (hybrid) pairs.push([i, j, hybrid]);
+    }
+  }
+  return pairs;
+}
+
+function stepBees(world, dt) {
+  const pairs = crossablePairs(world);
+  for (const bee of world.bees) {
+    bee.wobble += dt * 6;
+    if (!bee.pair) {
+      if (pairs.length) {
+        bee.pair = pairs[world.rng.int(0, pairs.length - 1)];
+        bee.progress = 0;
+        bee.leg = 0;
+      } else {
+        // Idle drift over the field.
+        if (dist(bee.x, bee.y, bee.tx, bee.ty) < 8) {
+          bee.tx = world.rng.range(80, 820);
+          bee.ty = world.rng.range(150, 560);
+        }
+      }
+    }
+    if (bee.pair) {
+      const [ai, bi] = bee.pair;
+      const a = world.beds[ai];
+      const b = world.beds[bi];
+      const stillValid = a.state === 'planted' && b.state === 'planted' && !a.crossedWith && !b.crossedWith;
+      if (!stillValid) {
+        bee.pair = null;
+        bee.pollen = false;
+        continue;
+      }
+      const target = bedCenter(bee.leg === 0 ? ai : bi);
+      bee.tx = target.x;
+      bee.ty = target.y - 26;
+      if (dist(bee.x, bee.y, bee.tx, bee.ty) < 10) {
+        bee.leg = 1 - bee.leg;
+        bee.pollen = true;
+      }
+      bee.progress += dt;
+      const need = TUNING.beeCrossSeconds / (world.upgrades.hive ? 2 : 1);
+      if (bee.progress >= need) {
+        const hybrid = bee.pair[2];
+        a.crossedWith = hybrid;
+        b.crossedWith = hybrid;
+        world.discovered[hybrid] = true;
+        world.stats.crosses += 1;
+        emit(world, { kind: 'cross', a: ai, b: bi, hybrid });
+        pushLog(world, 'Bees crossed ' + CROPS[a.crop].name + ' × ' + CROPS[b.crop].name + ' → ' + CROPS[hybrid].name + '!');
+        bee.pair = null;
+        bee.pollen = false;
+        bee.progress = 0;
+      }
+    }
+    const speed = 150;
+    const d = dist(bee.x, bee.y, bee.tx, bee.ty);
+    if (d > 1) {
+      const stepLen = Math.min(d, speed * dt);
+      bee.x += ((bee.tx - bee.x) / d) * stepLen;
+      bee.y += ((bee.ty - bee.y) / d) * stepLen + Math.sin(bee.wobble) * 0.4;
+    }
+  }
+}
+
+// --- main step ---------------------------------------------------------------
+
+function seasonMul(world, crop) {
+  const seasonId = seasonOf(world).id;
+  if (crop.season === seasonId) return TUNING.seasonFavouredMul;
+  if (seasonId === 'winter') return world.upgrades.greenhouse ? TUNING.greenhouseWinterMul : TUNING.winterMul;
+  return TUNING.seasonOffMul;
+}
+
+function stepBeds(world, dt) {
+  const decayMul = world.weather === 'drought' ? TUNING.droughtDecayMul : world.weather === 'rain' ? 0.3 : 1;
+  for (let i = 0; i < BED_COUNT; i++) {
+    const bed = world.beds[i];
+    if (bed.waterFx > 0) bed.waterFx -= dt;
+    bed.moisture = clamp(bed.moisture - TUNING.moistureDecay * decayMul * dt, 0, 1);
+    if (world.weather === 'rain') bed.moisture = clamp(bed.moisture + TUNING.rainMoisturePerSec * dt, 0, 1);
+
+    // Companion synergy: a different crop next door.
+    bed.synergy = bed.state === 'planted' && neighbours(i).some((n) => {
+      const o = world.beds[n];
+      return o.state === 'planted' && o.crop !== bed.crop;
+    });
+
+    if (bed.state !== 'planted') {
+      bed.wilted = false;
+      continue;
+    }
+    const crop = CROPS[bed.crop];
+    bed.age += dt;
+    bed.wilted = bed.moisture < TUNING.dryThreshold;
+
+    // Pests arrive on growing crops and drain quality until shooed.
+    if (!bed.pest && stageOf(bed.growth) >= 1 && world.rng.chance(TUNING.pestChancePerSec * dt)) {
+      const c = bedCenter(i);
+      bed.pest = { x: c.x + world.rng.range(-30, 30), y: c.y + world.rng.range(-14, 14), wobble: world.rng.range(0, 6.28) };
+      emit(world, { kind: 'pest', bed: i });
+    }
+    if (bed.pest) {
+      bed.pest.wobble += dt * 5;
+      bed.care = Math.max(0, bed.care - TUNING.pestDrainPerSec * dt * 10);
+    }
+
+    if (!bed.wilted && bed.moisture >= 0.25 && !bed.pest) bed.care += dt;
+
+    if (bed.growth < 1) {
+      let rate = dt / crop.growSeconds;
+      rate *= seasonMul(world, crop);
+      rate *= 0.6 + 0.4 * bed.moisture;
+      if (bed.synergy) rate *= TUNING.synergyMul;
+      if (bed.composted) rate *= TUNING.compostMul * (world.upgrades.compostbin ? 1.15 : 1);
+      if (bed.pest) rate *= 0.5;
+      if (bed.wilted) rate = 0;
+      bed.growth = clamp(bed.growth + rate, 0, 1);
+      if (bed.growth >= 1) emit(world, { kind: 'ripe', bed: i, crop: bed.crop });
+    }
+
+    // Frost nips young, cold-hating crops.
+    if (world.weather === 'frost' && !world.upgrades.greenhouse && stageOf(bed.growth) < 2) {
+      const hardy = bed.crop === 'frostmint' || bed.crop === 'mintpea' || bed.crop === 'frostgourd';
+      if (!hardy) bed.growth = clamp(bed.growth - 0.004 * dt, 0.01, 1);
+    }
+  }
+}
+
+function stepGardener(world, dt, intent) {
+  const g = world.gardener;
+  if (intent.tool) g.tool = intent.tool;
+  if (intent.seed) g.seed = intent.seed;
+  if (g.actionTimer > 0) {
+    g.actionTimer -= dt;
+    g.moving = false;
+    return;
+  }
+  if (intent.toolBed != null) {
+    g.pendingBed = intent.toolBed;
+    g.pendingTool = g.tool;
+    const c = bedCenter(intent.toolBed);
+    g.tx = c.x;
+    g.ty = c.y + 58;
+  }
+  let mx = intent.mx || 0;
+  let my = intent.my || 0;
+  if (mx !== 0 || my !== 0) {
+    g.tx = null;
+    g.pendingBed = null;
+  } else if (g.tx != null) {
+    const d = dist(g.x, g.y, g.tx, g.ty);
+    if (d < 6) {
+      if (g.pendingBed != null) {
+        const msg = applyTool(world, g.pendingBed, g.pendingTool || g.tool);
+        if (msg) pushLog(world, msg);
+        g.actionTimer = 0.45;
+        g.actionBed = g.pendingBed;
+        g.pendingBed = null;
+      }
+      g.tx = null;
+    } else {
+      mx = (g.tx - g.x) / d;
+      my = (g.ty - g.y) / d;
+    }
+  }
+  const len = Math.sqrt(mx * mx + my * my);
+  g.moving = len > 0;
+  if (len > 0) {
+    g.x = clamp(g.x + (mx / len) * TUNING.gardenerSpeed * dt, 30, 880);
+    g.y = clamp(g.y + (my / len) * TUNING.gardenerSpeed * dt, 112, 688);
+    if (mx !== 0) g.facing = mx > 0 ? 1 : -1;
+    g.walkPhase += dt * 10;
+  }
+  // Refill the can at the well.
+  if (dist(g.x, g.y, WELL.x, WELL.y) < 56 && world.canCharges < canCapacity(world)) {
+    world.canCharges = canCapacity(world);
+    emit(world, { kind: 'refill' });
+    pushLog(world, 'Can refilled at the well.');
+  }
+}
+
+// intent: { mx, my, tool, seed, toolBed, sleep, sell, deliver, buySeed, buyUpgrade }
+export function step(world, dt, intent = {}) {
+  if (world.festival) return;
+  world.time += dt;
+  world.dayTime += dt;
+
+  if (intent.sell) pushLog(world, sellBasket(world));
+  if (intent.deliver) pushLog(world, deliverOrder(world));
+  if (intent.buySeed) pushLog(world, buySeed(world, intent.buySeed));
+  if (intent.buyUpgrade) pushLog(world, buyUpgrade(world, intent.buyUpgrade));
+
+  stepGardener(world, dt, intent);
+  stepBeds(world, dt);
+  stepBees(world, dt);
+
+  if (intent.sleep || world.dayTime >= TUNING.dayLength) endDay(world);
+}
+
+// --- save / load ---------------------------------------------------------------
+
+export function serialize(world) {
+  return JSON.stringify({
+    day: world.day, dayTime: world.dayTime, weather: world.weather, forecast: world.forecast,
+    coins: world.coins, rep: world.rep, stamina: world.stamina, canCharges: world.canCharges,
+    beds: world.beds.map((b) => ({ ...b, pest: b.pest ? { ...b.pest } : null })),
+    seeds: world.seeds, basket: world.basket, order: world.order,
+    upgrades: world.upgrades, discovered: world.discovered, stats: world.stats,
+    gardener: { x: world.gardener.x, y: world.gardener.y, tool: world.gardener.tool, seed: world.gardener.seed },
+    festival: world.festival,
+  });
+}
+
+export function deserialize(json, seed) {
+  const world = createWorld(seed);
+  try {
+    const d = JSON.parse(json);
+    Object.assign(world, {
+      day: d.day, dayTime: d.dayTime, weather: d.weather, forecast: d.forecast,
+      coins: d.coins, rep: d.rep, stamina: d.stamina, canCharges: d.canCharges,
+      seeds: d.seeds, basket: d.basket, order: d.order, upgrades: d.upgrades,
+      discovered: d.discovered, stats: d.stats, festival: d.festival,
+    });
+    world.beds = d.beds.map((b) => ({ ...freshBed(), ...b }));
+    Object.assign(world.gardener, d.gardener);
+    spawnBees(world);
+    pushLog(world, 'Welcome back to the Hollow.');
+  } catch {
+    // Corrupt save: keep the fresh world.
+  }
+  return world;
+}
+
+// A compact fingerprint for determinism checks.
+export function hashWorld(world) {
+  const parts = [world.day, world.coins, world.stats.harvested, world.stats.crosses];
+  for (const b of world.beds) {
+    parts.push(b.state, b.crop || '-', Math.round(b.growth * 1000), Math.round(b.moisture * 1000), b.crossedWith || '-');
+  }
+  let h = 2166136261;
+  const s = parts.join('|');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
 }
