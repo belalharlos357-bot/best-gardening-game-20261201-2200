@@ -3,9 +3,9 @@
 // loop earns coins, bees breed at least one hybrid, dry crops stall, and
 // replays are deterministic.
 
-import { createWorld, step, applyTool, basketValue, basketCount, serialize, deserialize, hashWorld, seasonOf, neighbours, bestBedOf, fulfillableOrder, questsDoneCount } from '../game/src/world.js';
+import { createWorld, step, applyTool, basketValue, basketCount, serialize, deserialize, hashWorld, seasonOf, neighbours, bestBedOf, fulfillableOrder, questsDoneCount, deliverOrder, orderBookProgress, MARKET_BOARD_SIZE, ORDER_BOOK_SIZE } from '../game/src/world.js';
 import { CROPS, BASE_CROP_IDS, HYBRID_IDS, stageOf, RIPE_STAGE, BLOOM_STAGE } from '../game/src/crops.js';
-import { TUNING, WELL, PESTS } from '../game/src/config.js';
+import { TUNING, WELL, PESTS, TOOLS } from '../game/src/config.js';
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -39,7 +39,7 @@ function botIntent(world) {
       return intent;
     }
   }
-  // Deliver / sell when worthwhile: the market board holds 3 orders.
+  // Deliver / sell when worthwhile: the market board pins 4 book orders.
   if (fulfillableOrder(world)) {
     intent.deliver = true;
     return intent;
@@ -48,7 +48,7 @@ function botIntent(world) {
   const holdingForOrder = world.orders.some((o) => {
     const have = (world.basket[o.crop] || []).length;
     return have > 0 && have < o.qty;
-  }) && basketCount(world) < 12;
+  }) && basketCount(world) < 16;
   if (!holdingForOrder && (basketValue(world) >= 45 || basketCount(world) >= 7)) {
     intent.sell = true;
     return intent;
@@ -138,14 +138,29 @@ function botIntent(world) {
   }
   const dry = beds.findIndex((b) => b.state === 'planted' && b.moisture < 0.35 && stageOf(b.growth) < RIPE_STAGE);
   if (dry >= 0 && world.canCharges > 0) return { tool: 'can', toolBed: dry };
+  // Mulch beds that are drying out so the water lasts; lamp winter beds
+  // so they keep growing through the cold.
+  const mulchy = beds.findIndex((b) => b.state === 'planted' && b.moisture < 0.5 && world.day > b.mulchUntil && stageOf(b.growth) < RIPE_STAGE);
+  if (mulchy >= 0 && world.coins >= TUNING.mulchCost + 8) return { tool: 'mulch', toolBed: mulchy };
+  if (seasonId === 'winter') {
+    const dark = beds.findIndex((b) => b.state === 'planted' && world.day > b.lampUntil && stageOf(b.growth) < RIPE_STAGE);
+    if (dark >= 0 && world.coins >= TUNING.lampCost + 15) return { tool: 'lamp', toolBed: dark };
+  }
   const tilled = beds.findIndex((b) => b.state === 'tilled');
   if (tilled >= 0 && seed) {
-    // Sow the quest crop first, then an order crop still short.
+    // Sow the quest crop first, then an order crop still short — buying
+    // its seed first when the board asks for a crop we cannot sow yet.
     let sowSeed = questCrop || seed;
     if (!questCrop) {
       const short = world.orders.find((o) => (world.seeds[o.crop] || 0) > 0
         && (world.basket[o.crop] || []).length + beds.filter((b) => b.state === 'planted' && b.crop === o.crop).length < o.qty + 1);
       if (short) sowSeed = short.crop;
+      else {
+        const needSeed = world.orders.find((o) => !CROPS[o.crop].hybrid && (world.seeds[o.crop] || 0) === 0
+          && (world.basket[o.crop] || []).length + beds.filter((b) => b.state === 'planted' && b.crop === o.crop).length < o.qty
+          && world.coins >= CROPS[o.crop].seedCost + 10);
+        if (needSeed) return { buySeed: needSeed.crop };
+      }
     }
     return { tool: 'seeds', seed: sowSeed, toolBed: tilled };
   }
@@ -189,16 +204,25 @@ check('bees breed a hybrid', Object.keys(year.discovered).length >= 1,
 check('bot delivers orders', year.stats.ordersDone >= 1, 'orders=' + year.stats.ordersDone);
 check('five growth stages observed', stagesSeen.size === 5, 'stages=' + [...stagesSeen].sort().join(','));
 check('daily cross contract completes', year.stats.contracts >= 1, 'contracts=' + year.stats.contracts);
-check('season quests complete', questsDoneCount(year) >= 10,
-  'quests=' + questsDoneCount(year) + '/12 done: ' + year.quests.filter((q) => q.done).map((q) => q.id).join(','));
-check('market board holds three orders', year.orders.length === 3 && year.stats.ordersDone >= 3,
+check('season quests complete', questsDoneCount(year) >= 13,
+  'quests=' + questsDoneCount(year) + '/16 done: ' + year.quests.filter((q) => q.done).map((q) => q.id).join(','));
+check('market board pins four book orders', year.orders.length === MARKET_BOARD_SIZE && year.stats.ordersDone >= 3,
   'ordersDone=' + year.stats.ordersDone + ' board=' + year.orders.map((o) => o.crop).join(','));
+check('order book advances with deliveries', orderBookProgress(year).done >= 8,
+  'book=' + orderBookProgress(year).done + '/' + ORDER_BOOK_SIZE);
+check('sixteen crops in the catalogue', Object.keys(CROPS).length === 16 && BASE_CROP_IDS.length === 8 && HYBRID_IDS.length === 8,
+  'crops=' + Object.keys(CROPS).length);
+check('bot breeds most hybrids', Object.keys(year.discovered).length >= 6,
+  'hybrids=' + Object.keys(year.discovered).length + '/8: ' + Object.keys(year.discovered).join(','));
+check('twelve tools on the bar', TOOLS.length === 12, 'tools=' + TOOLS.map((t) => t.id).join(','));
+check('festival beats v5 (15048)', year.festival && year.festival.score > 15048,
+  'score=' + (year.festival ? year.festival.score : 0));
 check('hollow events occur', year.stats.eventsSeen >= 1, 'eventsSeen=' + year.stats.eventsSeen);
 check('bot handles multiple pest kinds', Object.values(year.stats.pestsHandled).filter((n) => n > 0).length >= 3,
   'handled=' + JSON.stringify(year.stats.pestsHandled));
 console.log('festival score=' + (year.festival ? year.festival.score : 0) + ' coins=' + year.coins + ' hash=' + hashWorld(year));
 
-// Five pests, five counters: the wrong tool never clears a pest, the
+// Six pests, six counters: the wrong tool never clears a pest, the
 // right one always does. The crow is countered by netting its bed.
 function pestTrial(kind) {
   const w = createWorld(11);
@@ -214,8 +238,56 @@ function pestTrial(kind) {
   applyTool(w, 7, PESTS[kind].tool);
   return survivedWrong && !w.beds[7].pest;
 }
-for (const kind of ['aphid', 'mite', 'snail', 'mole']) {
+for (const kind of ['aphid', 'mite', 'snail', 'mole', 'blight']) {
   check('pest counter works: ' + kind + ' -> ' + PESTS[kind].tool, pestTrial(kind));
+}
+// Mulch holds soil water; a lamp keeps a winter bed growing through frost.
+{
+  function mulchTrial(mulchIt) {
+    const w = createWorld(19);
+    w.coins = 100;
+    applyTool(w, 7, 'hoe');
+    w.gardener.seed = 'sunberry';
+    applyTool(w, 7, 'seeds');
+    w.beds[7].moisture = 0.9;
+    if (mulchIt) applyTool(w, 7, 'mulch');
+    for (let s = 0; s < 60 * 60; s++) step(w, 1 / 60, {});
+    return w.beds[7].moisture;
+  }
+  const mulched = mulchTrial(true);
+  const bare = mulchTrial(false);
+  check('mulch slows soil drying', mulched > bare + 0.05, 'mulched=' + mulched.toFixed(2) + ' bare=' + bare.toFixed(2));
+}
+{
+  function lampTrial(lampIt) {
+    const w = createWorld(23);
+    w.day = 24; // winter
+    w.weather = 'frost';
+    w.coins = 100;
+    applyTool(w, 7, 'hoe');
+    w.gardener.seed = 'honeygourd';
+    w.seeds.honeygourd = 1;
+    applyTool(w, 7, 'seeds');
+    w.beds[7].growth = 0.3;
+    w.beds[7].moisture = 0.9;
+    if (lampIt) applyTool(w, 7, 'lamp');
+    for (let s = 0; s < 60 * 60; s++) { w.beds[7].moisture = 0.9; step(w, 1 / 60, {}); }
+    return w.beds[7].growth;
+  }
+  const lit = lampTrial(true);
+  const dark = lampTrial(false);
+  check('lamp keeps a winter bed growing', lit > dark + 0.1, 'lit=' + lit.toFixed(2) + ' dark=' + dark.toFixed(2));
+}
+// The 24-order book: delivering pins the next book order.
+{
+  const w = createWorld(29);
+  check('order book holds 24 orders', w.orderBook.length === ORDER_BOOK_SIZE && w.orders.length === MARKET_BOARD_SIZE,
+    'book=' + w.orderBook.length + ' board=' + w.orders.length);
+  const first = w.orders[0];
+  w.basket[first.crop] = Array.from({ length: first.qty }, () => 2);
+  const msg = deliverOrder(w);
+  check('delivery advances the book', orderBookProgress(w).done === 1 && w.orders.length === MARKET_BOARD_SIZE && /Book 1\/24/.test(msg),
+    'done=' + orderBookProgress(w).done + ' msg=' + msg.slice(0, 60));
 }
 function crowTrial(netIt) {
   const w = createWorld(13);

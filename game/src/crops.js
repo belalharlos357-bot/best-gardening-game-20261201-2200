@@ -1,8 +1,9 @@
-// The crop catalogue: six base crops and the six hybrids bees can breed by
-// cross-pollinating two different blooming neighbours. Every crop has five
-// visible growth stages (seed, sprout, bud, bloom, ripe) drawn from its
-// shape and colour family. The bud stage is the planning window: it tells
-// the gardener a bloom — and a possible bee cross — is one step away.
+// The crop catalogue: eight base crops and the eight hybrids bees can
+// breed by cross-pollinating two different blooming neighbours — sixteen
+// crops in all. Every crop has five visible growth stages (seed, sprout,
+// bud, bloom, ripe) drawn from its shape and colour family. The bud stage
+// is the planning window: it tells the gardener a bloom — and a possible
+// bee cross — is one step away.
 
 export const CROPS = {
   pippea: {
@@ -40,6 +41,18 @@ export const CROPS = {
     seedCost: 6, sell: 13, shape: 'mint',
     leaf: '#57b8a2', fruit: '#b8f1e4', fruitDark: '#3f9e8c', flower: '#eafffb',
     blurb: 'The one crop that laughs at frost.',
+  },
+  dewmelon: {
+    id: 'dewmelon', name: 'Dewmelon', season: 'spring', growSeconds: 90,
+    seedCost: 9, sell: 19, shape: 'gourds',
+    leaf: '#4d9e6e', fruit: '#7fe0c3', fruitDark: '#2f9e7d', flower: '#eafff5',
+    blurb: 'Spring melons beaded with morning dew.',
+  },
+  nightberry: {
+    id: 'nightberry', name: 'Nightberry', season: 'winter', growSeconds: 85,
+    seedCost: 10, sell: 21, shape: 'berries',
+    leaf: '#4a5d8a', fruit: '#7a6fe0', fruitDark: '#4a3fa0', flower: '#e8e4ff',
+    blurb: 'Indigo berries that ripen by moonlight.',
   },
 
   // Hybrids: bred, never bought. Seed comes from harvesting a crossed crop.
@@ -79,9 +92,21 @@ export const CROPS = {
     leaf: '#57a88a', fruit: '#a8e6f0', fruitDark: '#4f9eb8', flower: '#eaffff',
     blurb: 'A gourd that ripens in the snow.',
   },
+  dewpea: {
+    id: 'dewpea', name: 'Dewpea', season: 'spring', growSeconds: 60, hybrid: true,
+    parents: ['pippea', 'dewmelon'], seedCost: 0, sell: 34, shape: 'pods',
+    leaf: '#57b88a', fruit: '#a8f0d0', fruitDark: '#3f9e6e', flower: '#f0fff5',
+    blurb: 'Dew-bright pods on a pippea vine.',
+  },
+  nightmint: {
+    id: 'nightmint', name: 'Nightmint', season: 'winter', growSeconds: 70, hybrid: true,
+    parents: ['nightberry', 'frostmint'], seedCost: 0, sell: 42, shape: 'mint',
+    leaf: '#5a7db8', fruit: '#b8c8ff', fruitDark: '#5a6fc9', flower: '#eef2ff',
+    blurb: 'Moonlit mint with a berry heart.',
+  },
 };
 
-export const BASE_CROP_IDS = ['pippea', 'sunberry', 'emberpepper', 'starroot', 'honeygourd', 'frostmint'];
+export const BASE_CROP_IDS = ['pippea', 'sunberry', 'emberpepper', 'starroot', 'honeygourd', 'frostmint', 'dewmelon', 'nightberry'];
 export const HYBRID_IDS = Object.values(CROPS).filter((c) => c.hybrid).map((c) => c.id);
 
 // The hybrid two base crops breed, or null when the pair has no cross.

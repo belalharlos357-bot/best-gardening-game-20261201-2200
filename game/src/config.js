@@ -64,19 +64,23 @@ export const WEATHER_ODDS = {
   winter: [0.3, 0.15, 0.05, 0.5],
 };
 
+// Twelve tools. `short` is the bottom-bar label; keys run 1-9, 0, Z, X.
 export const TOOLS = [
-  { id: 'hoe', name: 'Hoe', key: '1', hint: 'Till grass; flatten molehills' },
-  { id: 'seeds', name: 'Seeds', key: '2', hint: 'Sow the picked seed' },
-  { id: 'can', name: 'Watering Can', key: '3', hint: 'Water a bed (refill at the well)' },
-  { id: 'compost', name: 'Compost', key: '4', hint: 'Feed a crop for quality' },
-  { id: 'harvest', name: 'Harvest', key: '5', hint: 'Pick a ripe crop' },
-  { id: 'shoo', name: 'Shoo', key: '6', hint: 'Flick aphid beetles away' },
-  { id: 'spray', name: 'Spray', key: '7', hint: 'Neem spray clears thrip mites' },
-  { id: 'salt', name: 'Salt', key: '8', hint: 'Salt ring stops snails for 2 days' },
-  { id: 'net', name: 'Net', key: '9', hint: 'Net a bed so crows cannot steal it' },
+  { id: 'hoe', name: 'Hoe', short: 'Hoe', key: '1', hint: 'Till grass; flatten molehills' },
+  { id: 'seeds', name: 'Seeds', short: 'Seed', key: '2', hint: 'Sow the picked seed' },
+  { id: 'can', name: 'Watering Can', short: 'Can', key: '3', hint: 'Water a bed (refill at the well)' },
+  { id: 'compost', name: 'Compost', short: 'Feed', key: '4', hint: 'Feed a crop for quality' },
+  { id: 'harvest', name: 'Harvest', short: 'Pick', key: '5', hint: 'Pick a ripe crop' },
+  { id: 'shoo', name: 'Shoo', short: 'Shoo', key: '6', hint: 'Flick aphid beetles away' },
+  { id: 'spray', name: 'Spray', short: 'Spray', key: '7', hint: 'Neem spray clears thrip mites' },
+  { id: 'salt', name: 'Salt', short: 'Salt', key: '8', hint: 'Salt ring stops snails for 2 days' },
+  { id: 'net', name: 'Net', short: 'Net', key: '9', hint: 'Net a bed so crows cannot steal it' },
+  { id: 'prune', name: 'Prune', short: 'Prune', key: '0', hint: 'Prune rust-blighted leaves (costs a little growth)' },
+  { id: 'mulch', name: 'Mulch', short: 'Mulch', key: 'z', hint: 'Mulch holds soil water for 3 days' },
+  { id: 'lamp', name: 'Lamp', short: 'Lamp', key: 'x', hint: 'Lamp gives winter light and frost guard for 3 days' },
 ];
 
-// Five pest kinds, each with its own counter-tool. The wrong tool never
+// Six pest kinds, each with its own counter-tool. The wrong tool never
 // clears a pest — the game names the right one instead.
 export const PESTS = {
   aphid: { id: 'aphid', name: 'Aphid Beetle', tool: 'shoo', toolName: 'Shoo (6)', blurb: 'Drains crop quality. Flick it away.' },
@@ -84,10 +88,11 @@ export const PESTS = {
   snail: { id: 'snail', name: 'Snail', tool: 'salt', toolName: 'Salt (8)', blurb: 'Slows growth to a crawl. A salt ring stops it.' },
   mole: { id: 'mole', name: 'Mole', tool: 'hoe', toolName: 'Hoe (1)', blurb: 'Digs up young roots. Flatten the mound with the hoe.' },
   crow: { id: 'crow', name: 'Crow', tool: 'net', toolName: 'Net (9)', blurb: 'Steals ripe crops. Net the bed or build a scarecrow.' },
+  blight: { id: 'blight', name: 'Rust Blight', tool: 'prune', toolName: 'Prune (0)', blurb: 'Orange rust halves growth. Prune the sick leaves.' },
 };
-export const PEST_IDS = ['aphid', 'mite', 'snail', 'mole', 'crow'];
+export const PEST_IDS = ['aphid', 'mite', 'snail', 'mole', 'crow', 'blight'];
 
-// Twelve season quests — three per season — tracked on the quest board.
+// Sixteen season quests — four per season — tracked on the quest board.
 // kind: harvest (crops list) | breed (hybrid discovered) | orders |
 // earn (coins earned in the season) | stars (3-star harvests in season).
 export const QUESTS = [
@@ -103,6 +108,10 @@ export const QUESTS = [
   { id: 'sq10', season: 'winter', kind: 'harvest', crops: ['frostmint', 'mintpea', 'frostgourd'], target: 3, reward: 70, rep: 2, text: 'Harvest 3 frost crops' },
   { id: 'sq11', season: 'winter', kind: 'breed', hybrid: 'frostgourd', target: 1, reward: 90, rep: 2, text: 'Breed Frostgourd' },
   { id: 'sq12', season: 'winter', kind: 'orders', target: 2, reward: 60, rep: 2, text: 'Deliver 2 market orders' },
+  { id: 'sq13', season: 'spring', kind: 'harvest', crops: ['dewmelon'], target: 2, reward: 50, rep: 2, text: 'Harvest 2 Dewmelon' },
+  { id: 'sq14', season: 'summer', kind: 'orders', target: 3, reward: 60, rep: 2, text: 'Deliver 3 market orders' },
+  { id: 'sq15', season: 'autumn', kind: 'breed', hybrid: 'emberroot', target: 1, reward: 80, rep: 2, text: 'Breed Emberroot' },
+  { id: 'sq16', season: 'winter', kind: 'harvest', crops: ['nightberry', 'nightmint'], target: 2, reward: 70, rep: 2, text: 'Harvest 2 night crops' },
 ];
 
 // Hollow events: a twist rolled each morning alongside the weather.
@@ -150,6 +159,15 @@ export const TUNING = {
   crowChancePerSec: 0.006, // a crow spots an un-netted ripe bed
   crowStealSeconds: 25, // perched this long, it steals the crop
   questFestivalBonus: 90, // festival points per completed season quest
+  orderFestivalBonus: 10, // festival points per delivered market order
+  bookCompleteBonus: 200, // coins for delivering all 24 order-book orders
+  mulchCost: 3,
+  mulchDays: 3, // mulch keeps soil moisture this long
+  mulchDecayMul: 0.45, // moisture decay while mulched
+  lampCost: 6,
+  lampDays: 3, // a lamp lights one bed this long
+  lampWinterMul: 0.85, // winter growth under a lamp (frost-proof too)
+  pruneGrowthCost: 0.06, // growth trimmed away with blighted leaves
   beeCrossSeconds: 6, // bee must shuttle this long to cross a pair
   gardenerSpeed: 260, // px per second
   startCoins: 40,

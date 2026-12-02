@@ -58,7 +58,7 @@ export function createInput(canvas) {
         restart: pressed.has('r'),
         confirm: pressed.has('enter') || pressed.has(' '),
       };
-      for (const n of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) {
+      for (const n of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'z', 'x']) {
         if (pressed.has(n)) out.toolKey = n;
       }
       click = null;

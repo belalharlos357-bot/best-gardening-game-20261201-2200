@@ -37,10 +37,12 @@ function freshBed() {
     age: 0,
     composted: false,
     crossedWith: null, // hybrid id this crop was crossed into
-    pest: null, // { kind, x, y, wobble } — one of the five pest kinds
+    pest: null, // { kind, x, y, wobble } — one of the six pest kinds
     pestTimer: 0, // mite spread clock
     netted: false, // crow net over this bed
     saltUntil: 0, // last day a salt ring keeps snails off
+    mulchUntil: 0, // last day mulch holds this bed's soil water
+    lampUntil: 0, // last day a lamp lights this bed (winter light + frost guard)
     synergy: false,
     wilted: false,
     waterFx: 0, // seconds of watering animation left (render hint)
@@ -60,9 +62,36 @@ function makeOrder(rng, day) {
   return { crop, qty, reward, rep: 2, name: rng.pick(['Mabel', 'Old Tom', 'Priya', 'June', 'Felix', 'Ana']) };
 }
 
-// The market board always holds three open orders; delivering one pins a
-// fresh order in its place.
-export const MARKET_BOARD_SIZE = 3;
+// The market board pins four open orders drawn from the year's 24-order
+// book: the hollow's villagers write 24 orders across the seasons, the
+// board shows the next four, and delivering one pins the next from the
+// book. Delivering all 24 pays a completion bonus; after that the board
+// refills with fresh walk-in orders.
+export const MARKET_BOARD_SIZE = 4;
+export const ORDER_BOOK_SIZE = 24;
+
+function makeOrderBook(rng) {
+  const book = [];
+  for (let i = 0; i < ORDER_BOOK_SIZE; i++) {
+    const day = 1 + Math.floor((i * YEAR_DAYS) / ORDER_BOOK_SIZE);
+    book.push({ ...makeOrder(rng, day), done: false });
+  }
+  return book;
+}
+
+export function orderBookProgress(world) {
+  const done = world.orderBook ? world.orderBook.filter((o) => o.done).length : 0;
+  return { done, total: ORDER_BOOK_SIZE };
+}
+
+function nextBookOrder(world) {
+  if (!world.orderBook) return null;
+  const open = world.orderBook.filter((o) => !o.done && !world.orders.includes(o));
+  // Prefer an order for a crop in season now, so the board stays
+  // fillable instead of pinning a winter order in midsummer.
+  const seasonId = seasonOf(world).id;
+  return open.find((o) => CROPS[o.crop].season === seasonId) || open[0] || null;
+}
 
 function rollEvent(rng) {
   return rng.weighted(['none', 'pollen', 'market', 'swarm'], [0.55, 0.15, 0.15, 0.15]);
@@ -238,9 +267,10 @@ export function createWorld(seed) {
       tool: 'can', seed: 'pippea', facing: 1, walkPhase: 0, moving: false,
       actionTimer: 0, actionBed: null,
     },
-    seeds: { pippea: 4, sunberry: 2, emberpepper: 0, starroot: 0, honeygourd: 0, frostmint: 1 },
+    seeds: { pippea: 4, sunberry: 2, emberpepper: 0, starroot: 0, honeygourd: 0, frostmint: 1, dewmelon: 1, nightberry: 0 },
     basket: {}, // cropId -> [stars, ...]
-    orders: [makeOrder(rng, 1), makeOrder(rng, 1), makeOrder(rng, 1)],
+    orderBook: makeOrderBook(rng),
+    orders: [],
     quests: freshQuests(),
     event: 'none',
     crow: null, // { bed, x, y, timer, perched } daytime crow visitor
@@ -251,11 +281,12 @@ export function createWorld(seed) {
     log: ['Welcome to Beesong Hollow. Till a bed with the hoe (1).'],
     stats: {
       earned: 0, harvested: 0, ordersDone: 0, crosses: 0, contracts: 0, pestsShooed: 0,
-      questsDone: 0, eventsSeen: 0, pestsHandled: { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0 },
+      questsDone: 0, eventsSeen: 0, pestsHandled: { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0, blight: 0 },
     },
     festival: null,
     events: [],
   };
+  world.orders = world.orderBook.slice(0, MARKET_BOARD_SIZE);
   world.forecast = rollWeather(rng, 'spring');
   spawnBees(world);
   return world;
@@ -427,6 +458,38 @@ export function applyTool(world, bedIdx, tool) {
       ? 'Netted just in time — the crow flaps off empty-beaked!'
       : 'Netted. No crow can steal this crop.';
   }
+  if (tool === 'prune') {
+    if (!bed.pest) return 'Nothing to prune — no rust blight here.';
+    if (bed.pest.kind !== 'blight') return wrongToolMsg(bed.pest.kind);
+    bed.pest = null;
+    bed.pestTimer = 0;
+    bed.growth = clamp(bed.growth - TUNING.pruneGrowthCost, 0.01, 1);
+    bed.care += 2;
+    world.stats.pestsHandled.blight += 1;
+    spend();
+    emit(world, { kind: 'pop', bed: bedIdx });
+    return 'Pruned the rust-blighted leaves — the crop breathes again!';
+  }
+  if (tool === 'mulch') {
+    if (bed.state !== 'planted') return 'Mulch goes around a growing crop.';
+    if (world.day <= bed.mulchUntil) return 'This bed is already mulched.';
+    if (world.coins < TUNING.mulchCost) return 'Mulch costs ' + TUNING.mulchCost + ' coins.';
+    world.coins -= TUNING.mulchCost;
+    bed.mulchUntil = world.day + TUNING.mulchDays;
+    spend();
+    emit(world, { kind: 'compost', bed: bedIdx });
+    return 'Mulched — the soil will hold its water for ' + TUNING.mulchDays + ' days.';
+  }
+  if (tool === 'lamp') {
+    if (bed.state !== 'planted') return 'A lamp lights a growing crop.';
+    if (world.day <= bed.lampUntil) return 'This bed already has a lamp.';
+    if (world.coins < TUNING.lampCost) return 'A lamp costs ' + TUNING.lampCost + ' coins.';
+    world.coins -= TUNING.lampCost;
+    bed.lampUntil = world.day + TUNING.lampDays;
+    spend();
+    emit(world, { kind: 'net', bed: bedIdx });
+    return 'Lamp lit — winter light and frost guard for ' + TUNING.lampDays + ' days.';
+  }
   return '';
 }
 
@@ -547,8 +610,28 @@ export function deliverOrder(world) {
   world.stats.ordersDone += 1;
   emit(world, { kind: 'coin', amount: payout });
   const bonus = payout > order.reward ? ' (Market Day +50%!)' : '';
-  const msg = 'Order delivered to ' + order.name + ': +' + payout + ' coins' + bonus + ', +' + order.rep + ' reputation.';
-  world.orders[world.orders.indexOf(order)] = makeOrder(world.rng, world.day);
+  let msg = 'Order delivered to ' + order.name + ': +' + payout + ' coins' + bonus + ', +' + order.rep + ' reputation.';
+  // Advance the order book: mark this order done, pin the next one, and
+  // pay the completion bonus when the 24th book order ships.
+  const slot = world.orders.indexOf(order);
+  if (world.orderBook && world.orderBook.includes(order)) {
+    order.done = true;
+    const prog = orderBookProgress(world);
+    if (prog.done >= ORDER_BOOK_SIZE && !world.stats.bookBonusPaid) {
+      world.stats.bookBonusPaid = true;
+      world.coins += TUNING.bookCompleteBonus;
+      world.stats.earned += TUNING.bookCompleteBonus;
+      bumpQuest(world, 'earn', TUNING.bookCompleteBonus);
+      msg += ' Order book complete — +' + TUNING.bookCompleteBonus + ' coin bonus!';
+      pushLog(world, 'The 24-order book is complete! +' + TUNING.bookCompleteBonus + ' coins.');
+    } else {
+      msg += ' Book ' + prog.done + '/' + ORDER_BOOK_SIZE + '.';
+    }
+    const next = nextBookOrder(world);
+    world.orders[slot] = next || makeOrder(world.rng, world.day);
+  } else {
+    world.orders[slot] = makeOrder(world.rng, world.day);
+  }
   return msg;
 }
 
@@ -614,7 +697,7 @@ function endDay(world) {
     for (const bed of world.beds) bed.moisture = clamp(bed.moisture + 0.45, 0, 1);
     pushLog(world, 'The sprinkler line watered every bed at dawn.');
   }
-  while (world.orders.length < MARKET_BOARD_SIZE) world.orders.push(makeOrder(world.rng, world.day));
+  while (world.orders.length < MARKET_BOARD_SIZE) world.orders.push(nextBookOrder(world) || makeOrder(world.rng, world.day));
   world.contract = makeContract(world.rng, world.day, world.discovered);
   checkBreedQuests(world);
   emit(world, { kind: 'day', day: world.day });
@@ -624,7 +707,7 @@ function endDay(world) {
 function finishYear(world) {
   const hybrids = Object.keys(world.discovered).length;
   const quests = questsDoneCount(world);
-  const score = world.stats.earned + world.rep * 15 + hybrids * 40 + world.stats.contracts * 60 + world.stats.harvested * 2 + quests * TUNING.questFestivalBonus;
+  const score = world.stats.earned + world.rep * 15 + hybrids * 40 + world.stats.contracts * 60 + world.stats.harvested * 2 + quests * TUNING.questFestivalBonus + world.stats.ordersDone * TUNING.orderFestivalBonus;
   let rank = 'Seedling Keeper';
   if (score >= 4500) rank = 'Grand Beekeeper of the Hollow';
   else if (score >= 2600) rank = 'Master Gardener';
@@ -735,6 +818,10 @@ function pickPestKind(world, bed) {
     weights.push((world.weather === 'rain' ? 1.4 : 0.5) * (seasonId === 'winter' ? 0.3 : 1));
   }
   if (stage <= 1) { kinds.push('mole'); weights.push(0.7); }
+  if (stage >= 2) {
+    kinds.push('blight');
+    weights.push((seasonId === 'autumn' ? 0.8 : seasonId === 'summer' ? 0.5 : 0.3) * (world.weather === 'rain' ? 1.3 : 1));
+  }
   if (!kinds.length) return null;
   return world.rng.weighted(kinds, weights);
 }
@@ -791,10 +878,13 @@ function stepCrow(world, dt) {
   }
 }
 
-function seasonMul(world, crop) {
+function seasonMul(world, crop, bed) {
   const seasonId = seasonOf(world).id;
   if (crop.season === seasonId) return TUNING.seasonFavouredMul;
-  if (seasonId === 'winter') return world.upgrades.greenhouse ? TUNING.greenhouseWinterMul : TUNING.winterMul;
+  if (seasonId === 'winter') {
+    if (bed && world.day <= bed.lampUntil) return TUNING.lampWinterMul;
+    return world.upgrades.greenhouse ? TUNING.greenhouseWinterMul : TUNING.winterMul;
+  }
   return TUNING.seasonOffMul;
 }
 
@@ -803,7 +893,8 @@ function stepBeds(world, dt) {
   for (let i = 0; i < BED_COUNT; i++) {
     const bed = world.beds[i];
     if (bed.waterFx > 0) bed.waterFx -= dt;
-    bed.moisture = clamp(bed.moisture - TUNING.moistureDecay * decayMul * dt, 0, 1);
+    const mulchMul = world.day <= bed.mulchUntil ? TUNING.mulchDecayMul : 1;
+    bed.moisture = clamp(bed.moisture - TUNING.moistureDecay * decayMul * mulchMul * dt, 0, 1);
     if (world.weather === 'rain') bed.moisture = clamp(bed.moisture + TUNING.rainMoisturePerSec * dt, 0, 1);
 
     // Companion synergy: a different crop next door.
@@ -851,13 +942,14 @@ function stepBeds(world, dt) {
           }
         }
       } else if (kind === 'snail') bed.care = Math.max(0, bed.care - TUNING.pestDrainPerSec * dt * 3);
+      else if (kind === 'blight') bed.care = Math.max(0, bed.care - TUNING.pestDrainPerSec * dt * 4);
     }
 
     if (!bed.wilted && bed.moisture >= 0.25 && !bed.pest) bed.care += dt;
 
     if (bed.growth < 1) {
       let rate = dt / crop.growSeconds;
-      rate *= seasonMul(world, crop);
+      rate *= seasonMul(world, crop, bed);
       rate *= 0.6 + 0.4 * bed.moisture;
       if (bed.synergy) rate *= TUNING.synergyMul;
       if (bed.composted) rate *= TUNING.compostMul * (world.upgrades.compostbin ? 1.15 : 1);
@@ -871,9 +963,10 @@ function stepBeds(world, dt) {
       if (bed.growth >= 1) emit(world, { kind: 'ripe', bed: i, crop: bed.crop });
     }
 
-    // Frost nips young, cold-hating crops.
+    // Frost nips young, cold-hating crops. Winter-season crops are
+    // hardy; a lit lamp guards its bed from frost too.
     if (world.weather === 'frost' && !world.upgrades.greenhouse && stageOf(bed.growth) < BLOOM_STAGE) {
-      const hardy = bed.crop === 'frostmint' || bed.crop === 'mintpea' || bed.crop === 'frostgourd';
+      const hardy = crop.season === 'winter' || world.day <= bed.lampUntil;
       if (!hardy) bed.growth = clamp(bed.growth - 0.004 * dt, 0.01, 1);
     }
   }
@@ -958,7 +1051,7 @@ export function serialize(world) {
     day: world.day, dayTime: world.dayTime, weather: world.weather, forecast: world.forecast,
     coins: world.coins, rep: world.rep, stamina: world.stamina, canCharges: world.canCharges,
     beds: world.beds.map((b) => ({ ...b, pest: b.pest ? { ...b.pest } : null })),
-    seeds: world.seeds, basket: world.basket, orders: world.orders, quests: world.quests, event: world.event, contract: world.contract,
+    seeds: world.seeds, basket: world.basket, orders: world.orders, orderBook: world.orderBook, quests: world.quests, event: world.event, contract: world.contract,
     upgrades: world.upgrades, discovered: world.discovered, stats: world.stats,
     gardener: { x: world.gardener.x, y: world.gardener.y, tool: world.gardener.tool, seed: world.gardener.seed },
     festival: world.festival,
@@ -973,15 +1066,22 @@ export function deserialize(json, seed) {
       day: d.day, dayTime: d.dayTime, weather: d.weather, forecast: d.forecast,
       coins: d.coins, rep: d.rep, stamina: d.stamina, canCharges: d.canCharges,
       seeds: d.seeds, basket: d.basket,
-      orders: d.orders || (d.order ? [d.order] : world.orders),
       quests: d.quests || world.quests,
       event: d.event || 'none',
       contract: d.contract || world.contract, upgrades: d.upgrades,
       discovered: d.discovered,
-      stats: { contracts: 0, questsDone: 0, eventsSeen: 0, pestsHandled: { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0 }, ...d.stats },
+      stats: { contracts: 0, questsDone: 0, eventsSeen: 0, pestsHandled: { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0, blight: 0 }, ...d.stats },
       festival: d.festival,
     });
-    world.stats.pestsHandled = { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0, ...(d.stats && d.stats.pestsHandled) };
+    // Re-link the board to the book so deliveries keep advancing it.
+    if (Array.isArray(d.orderBook) && d.orderBook.length) {
+      world.orderBook = d.orderBook;
+      world.orders = world.orderBook.filter((o) => !o.done).slice(0, MARKET_BOARD_SIZE);
+      while (world.orders.length < MARKET_BOARD_SIZE) world.orders.push(makeOrder(world.rng, world.day));
+    } else if (d.orders) {
+      world.orders = d.orders;
+    }
+    world.stats.pestsHandled = { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0, blight: 0, ...(d.stats && d.stats.pestsHandled) };
     world.beds = d.beds.map((b) => ({ ...freshBed(), ...b }));
     Object.assign(world.gardener, d.gardener);
     spawnBees(world);
@@ -994,9 +1094,9 @@ export function deserialize(json, seed) {
 
 // A compact fingerprint for determinism checks.
 export function hashWorld(world) {
-  const parts = [world.day, world.coins, world.stats.harvested, world.stats.crosses, world.stats.contracts || 0, world.stats.questsDone || 0, world.event || '-', world.contract ? world.contract.hybrid : '-', world.orders.map((o) => o.crop + o.qty).join(',')];
+  const parts = [world.day, world.coins, world.stats.harvested, world.stats.crosses, world.stats.contracts || 0, world.stats.questsDone || 0, world.event || '-', world.contract ? world.contract.hybrid : '-', world.orders.map((o) => o.crop + o.qty).join(','), orderBookProgress(world).done];
   for (const b of world.beds) {
-    parts.push(b.state, b.crop || '-', Math.round(b.growth * 1000), Math.round(b.moisture * 1000), b.crossedWith || '-', b.pest ? b.pest.kind : '-', b.netted ? 'N' : '-');
+    parts.push(b.state, b.crop || '-', Math.round(b.growth * 1000), Math.round(b.moisture * 1000), b.crossedWith || '-', b.pest ? b.pest.kind : '-', (b.netted ? 'N' : '') + (world.day <= b.mulchUntil ? 'M' : '') + (world.day <= b.lampUntil ? 'L' : ''));
   }
   let h = 2166136261;
   const s = parts.join('|');
