@@ -65,13 +65,53 @@ export const WEATHER_ODDS = {
 };
 
 export const TOOLS = [
-  { id: 'hoe', name: 'Hoe', key: '1', hint: 'Till a grass bed' },
+  { id: 'hoe', name: 'Hoe', key: '1', hint: 'Till grass; flatten molehills' },
   { id: 'seeds', name: 'Seeds', key: '2', hint: 'Sow the picked seed' },
   { id: 'can', name: 'Watering Can', key: '3', hint: 'Water a bed (refill at the well)' },
   { id: 'compost', name: 'Compost', key: '4', hint: 'Feed a crop for quality' },
   { id: 'harvest', name: 'Harvest', key: '5', hint: 'Pick a ripe crop' },
   { id: 'shoo', name: 'Shoo', key: '6', hint: 'Flick aphid beetles away' },
+  { id: 'spray', name: 'Spray', key: '7', hint: 'Neem spray clears thrip mites' },
+  { id: 'salt', name: 'Salt', key: '8', hint: 'Salt ring stops snails for 2 days' },
+  { id: 'net', name: 'Net', key: '9', hint: 'Net a bed so crows cannot steal it' },
 ];
+
+// Five pest kinds, each with its own counter-tool. The wrong tool never
+// clears a pest — the game names the right one instead.
+export const PESTS = {
+  aphid: { id: 'aphid', name: 'Aphid Beetle', tool: 'shoo', toolName: 'Shoo (6)', blurb: 'Drains crop quality. Flick it away.' },
+  mite: { id: 'mite', name: 'Thrip Mites', tool: 'spray', toolName: 'Spray (7)', blurb: 'Spread to neighbouring beds. Neem spray stops them.' },
+  snail: { id: 'snail', name: 'Snail', tool: 'salt', toolName: 'Salt (8)', blurb: 'Slows growth to a crawl. A salt ring stops it.' },
+  mole: { id: 'mole', name: 'Mole', tool: 'hoe', toolName: 'Hoe (1)', blurb: 'Digs up young roots. Flatten the mound with the hoe.' },
+  crow: { id: 'crow', name: 'Crow', tool: 'net', toolName: 'Net (9)', blurb: 'Steals ripe crops. Net the bed or build a scarecrow.' },
+};
+export const PEST_IDS = ['aphid', 'mite', 'snail', 'mole', 'crow'];
+
+// Twelve season quests — three per season — tracked on the quest board.
+// kind: harvest (crops list) | breed (hybrid discovered) | orders |
+// earn (coins earned in the season) | stars (3-star harvests in season).
+export const QUESTS = [
+  { id: 'sq1', season: 'spring', kind: 'harvest', crops: ['pippea'], target: 3, reward: 40, rep: 2, text: 'Harvest 3 Pippea' },
+  { id: 'sq2', season: 'spring', kind: 'breed', hybrid: 'sunpea', target: 1, reward: 60, rep: 2, text: 'Breed Sunpea' },
+  { id: 'sq3', season: 'spring', kind: 'orders', target: 2, reward: 50, rep: 2, text: 'Deliver 2 market orders' },
+  { id: 'sq4', season: 'summer', kind: 'harvest', crops: ['sunberry'], target: 4, reward: 50, rep: 2, text: 'Harvest 4 Sunberry' },
+  { id: 'sq5', season: 'summer', kind: 'breed', hybrid: 'emberberry', target: 1, reward: 70, rep: 2, text: 'Breed Emberberry' },
+  { id: 'sq6', season: 'summer', kind: 'earn', target: 350, reward: 60, rep: 2, text: 'Earn 350 coins this season' },
+  { id: 'sq7', season: 'autumn', kind: 'harvest', crops: ['honeygourd'], target: 3, reward: 70, rep: 2, text: 'Harvest 3 Honeygourd' },
+  { id: 'sq8', season: 'autumn', kind: 'breed', hybrid: 'stargourd', target: 1, reward: 90, rep: 2, text: 'Breed Stargourd' },
+  { id: 'sq9', season: 'autumn', kind: 'stars', target: 5, reward: 70, rep: 2, text: 'Harvest 5 three-star crops' },
+  { id: 'sq10', season: 'winter', kind: 'harvest', crops: ['frostmint', 'mintpea', 'frostgourd'], target: 3, reward: 70, rep: 2, text: 'Harvest 3 frost crops' },
+  { id: 'sq11', season: 'winter', kind: 'breed', hybrid: 'frostgourd', target: 1, reward: 90, rep: 2, text: 'Breed Frostgourd' },
+  { id: 'sq12', season: 'winter', kind: 'orders', target: 2, reward: 60, rep: 2, text: 'Deliver 2 market orders' },
+];
+
+// Hollow events: a twist rolled each morning alongside the weather.
+export const EVENTS = {
+  none: { id: 'none', name: 'A quiet day', blurb: 'No hollow event today.' },
+  pollen: { id: 'pollen', name: 'Pollen Drift', blurb: 'Bees cross twice as fast today.' },
+  market: { id: 'market', name: 'Market Day', blurb: 'Market orders pay +50% today.' },
+  swarm: { id: 'swarm', name: 'Pest Swarm', blurb: 'Pests arrive three times as often today.' },
+};
 
 export const UPGRADES = [
   { id: 'bigcan', name: 'Grand Can', cost: 60, blurb: '12 charges, splashes neighbours' },
@@ -102,6 +142,14 @@ export const TUNING = {
   compostCost: 4,
   pestChancePerSec: 0.004,
   pestDrainPerSec: 0.006,
+  miteSpreadSeconds: 18, // untreated mites hop to a neighbour this often
+  sprayCost: 3,
+  saltCost: 2,
+  saltRingDays: 2, // a salt ring keeps snails off a bed this long
+  netCost: 5,
+  crowChancePerSec: 0.006, // a crow spots an un-netted ripe bed
+  crowStealSeconds: 25, // perched this long, it steals the crop
+  questFestivalBonus: 90, // festival points per completed season quest
   beeCrossSeconds: 6, // bee must shuttle this long to cross a pair
   gardenerSpeed: 260, // px per second
   startCoins: 40,

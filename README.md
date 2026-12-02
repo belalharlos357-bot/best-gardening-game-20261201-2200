@@ -18,8 +18,10 @@ A gardening game about breeding. Tend 24 beds through a 28-day year of four seas
 - **Seasons on screen.** The season calendar shows all 28 days with today ringed; crops grow 60% faster in season, crawl out of it, and frost nips young crops unless the Glass Greenhouse stands.
 - **Weather with a forecast.** Sun, rain, dry spells and frost roll from seasonal odds; tomorrow's forecast is always shown.
 - **Quality stars.** Watering, compost, crossing and pest-free days earn care; a well-tended crop harvests at ★★★ and sells for 2.2×.
-- **Pests and crows.** Aphid beetles drain quality until flicked; crows steal ripe crops overnight unless a Scarecrow stands guard.
-- **Orders and upgrades.** Villagers pay bonus coins and reputation for named crops. Spend on the Grand Can, Bee Hive, Scarecrow, Compost Bin, Sprinkler Line and Glass Greenhouse.
+- **Five pests, five counters.** Aphid beetles drain quality (Shoo, 6); thrip mites spread to neighbours (Spray, 7); snails slow growth to a crawl (Salt ring, 8 — it also guards the bed for two days); moles dig up young roots and pause growth (Hoe, 1, flattens the mound); crows perch on ripe beds and steal them (Net, 9, or a Scarecrow). The wrong tool never works — the game names the right one, and clicking a pest picks its counter.
+- **Season quests.** Three quests per season, twelve in all — harvests, breeds, deliveries, earnings and three-star crops — tracked on the quest board with live progress bars, each paying coins, reputation and festival points.
+- **Market board and upgrades.** The market board holds three villager orders at once; delivering fills the best-paying order your basket covers and pins a fresh one. Spend on the Grand Can, Bee Hive, Scarecrow, Compost Bin, Sprinkler Line and Glass Greenhouse.
+- **Hollow events.** Some mornings bring Pollen Drift (bees cross twice as fast), Market Day (orders pay +50%) or a Pest Swarm — named beside the weather forecast.
 - **A year that ends.** Stamina limits each day; sleep to advance. Day 28 closes with the Harvest Festival score and rank, from Seedling Keeper to Grand Beekeeper of the Hollow.
 
 ## How to play
@@ -28,7 +30,7 @@ A gardening game about breeding. Tend 24 beds through a 28-day year of four seas
 | --- | --- |
 | WASD / arrow keys | Walk the gardener |
 | Mouse click on a bed | Walk over and use the selected tool |
-| 1–6 | Tools: Hoe, Seeds, Watering Can, Compost, Harvest, Shoo |
+| 1–9 | Tools: Hoe, Seeds, Watering Can, Compost, Harvest, Shoo, Spray, Salt, Net |
 | Q | Cycle the picked seed |
 | Space | Use the tool on the nearest bed |
 | E | Sell the harvest basket |
@@ -39,7 +41,7 @@ A gardening game about breeding. Tend 24 beds through a 28-day year of four seas
 | M | Mute |
 | R | New year |
 
-Clicking an aphid beetle flicks it whatever tool you hold. Progress saves automatically in your browser (localStorage).
+Clicking a pest picks its counter-tool for you. Progress saves automatically in your browser (localStorage).
 
 ## Run it
 

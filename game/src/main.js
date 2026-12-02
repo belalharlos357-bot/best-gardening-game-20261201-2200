@@ -8,7 +8,7 @@ import { createAudio } from './audio.js';
 import { createInput } from './input.js';
 import { draw, bedAt, panelButtons } from './render.js';
 import { buildShot } from './shots.js';
-import { TOOLS, bedCenter, WELL } from './config.js';
+import { TOOLS, PESTS, EVENTS, bedCenter, WELL } from './config.js';
 import { CROPS, BASE_CROP_IDS, HYBRID_IDS } from './crops.js';
 
 const SAVE_KEY = 'beesong-hollow-save-v1';
@@ -114,11 +114,16 @@ function handleClick(click, intent) {
       return;
     }
   }
-  // A pest under the cursor gets flicked whatever the tool.
+  // A pest under the cursor picks its own counter-tool.
+  if (world.crow && Math.hypot(click.x - world.crow.x, click.y - world.crow.y) < 30) {
+    world.gardener.tool = 'net';
+    intent.toolBed = world.crow.bed;
+    return;
+  }
   for (let i = 0; i < world.beds.length; i++) {
     const pest = world.beds[i].pest;
     if (pest && Math.hypot(click.x - pest.x, click.y - pest.y) < 22) {
-      world.gardener.tool = 'shoo';
+      world.gardener.tool = PESTS[pest.kind || 'aphid'].tool;
       intent.toolBed = i;
       return;
     }
@@ -169,8 +174,30 @@ function drainEvents() {
     } else if (ev.kind === 'pop') {
       const c = bedCenter(ev.bed);
       spawnSparkles(fx, c.x, c.y - 10, '#e5534b', 12);
-      addText(fx, c.x, c.y - 36, 'Flicked!', '#ffb3ab', 16);
+      addText(fx, c.x, c.y - 36, 'Cleared!', '#ffb3ab', 16);
       audio.pop();
+    } else if (ev.kind === 'spray') {
+      const c = bedCenter(ev.bed);
+      spawnSparkles(fx, c.x, c.y - 10, '#9fe870', 14);
+      addText(fx, c.x, c.y - 36, 'Mites sprayed!', '#c8f7c5', 16);
+      audio.pop();
+    } else if (ev.kind === 'salt') {
+      const c = bedCenter(ev.bed);
+      spawnSparkles(fx, c.x, c.y - 6, '#ffffff', 12);
+      addText(fx, c.x, c.y - 36, 'Salt ring!', '#eafffb', 16);
+      audio.pop();
+    } else if (ev.kind === 'net') {
+      const c = bedCenter(ev.bed);
+      spawnSparkles(fx, c.x, c.y - 16, '#a8e0fb', 12);
+      addText(fx, c.x, c.y - 40, 'Netted!', '#dff2ff', 16);
+      audio.click();
+    } else if (ev.kind === 'quest') {
+      addText(fx, 450, 150, '★ SEASON QUEST: ' + ev.text + ' +' + ev.reward + ' coins! ★', '#ffe97a', 22);
+      audio.coin();
+      announce('Season quest complete: ' + ev.text + '.');
+    } else if (ev.kind === 'crowArrive') {
+      audio.crow();
+      announce('A crow is eyeing a ripe crop — net it with tool 9!');
     } else if (ev.kind === 'coin') {
       addText(fx, 760, 620, '+' + ev.amount + ' coins', '#ffe97a', 20);
       audio.coin();
@@ -192,7 +219,8 @@ function drainEvents() {
       audio.crow();
     } else if (ev.kind === 'day') {
       audio.day();
-      announce('Day ' + ev.day + ', ' + seasonOf(world).name + '.');
+      const evName = world.event && world.event !== 'none' ? ' ' + EVENTS[world.event].name + '!' : '';
+      announce('Day ' + ev.day + ', ' + seasonOf(world).name + '.' + evName);
     } else if (ev.kind === 'festival') {
       audio.festival();
       screen = 'festival';

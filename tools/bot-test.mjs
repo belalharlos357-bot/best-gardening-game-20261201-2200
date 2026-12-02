@@ -3,9 +3,9 @@
 // loop earns coins, bees breed at least one hybrid, dry crops stall, and
 // replays are deterministic.
 
-import { createWorld, step, applyTool, basketValue, basketCount, serialize, deserialize, hashWorld, seasonOf, neighbours, bestBedOf } from '../game/src/world.js';
+import { createWorld, step, applyTool, basketValue, basketCount, serialize, deserialize, hashWorld, seasonOf, neighbours, bestBedOf, fulfillableOrder, questsDoneCount } from '../game/src/world.js';
 import { CROPS, BASE_CROP_IDS, HYBRID_IDS, stageOf, RIPE_STAGE, BLOOM_STAGE } from '../game/src/crops.js';
-import { TUNING, WELL } from '../game/src/config.js';
+import { TUNING, WELL, PESTS } from '../game/src/config.js';
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -39,17 +39,23 @@ function botIntent(world) {
       return intent;
     }
   }
-  // Deliver / sell when worthwhile.
-  if (world.order && (world.basket[world.order.crop] || []).length >= world.order.qty) {
+  // Deliver / sell when worthwhile: the market board holds 3 orders.
+  if (fulfillableOrder(world)) {
     intent.deliver = true;
     return intent;
   }
-  // Hold order crops back from the market stall until the order can ship.
-  const orderHave = world.order ? (world.basket[world.order.crop] || []).length : 0;
-  const holdingForOrder = world.order && orderHave > 0 && orderHave < world.order.qty && basketCount(world) < 12;
+  // Hold order crops back from the market stall until an order can ship.
+  const holdingForOrder = world.orders.some((o) => {
+    const have = (world.basket[o.crop] || []).length;
+    return have > 0 && have < o.qty;
+  }) && basketCount(world) < 12;
   if (!holdingForOrder && (basketValue(world) >= 45 || basketCount(world) >= 7)) {
     intent.sell = true;
     return intent;
+  }
+  // Crow on a ripe bed: net it before the steal timer runs out.
+  if (world.crow && world.crow.perched && world.coins >= TUNING.netCost) {
+    return { tool: 'net', toolBed: world.crow.bed };
   }
   // Buy upgrades with spare coins, in a sensible order.
   for (const id of ['bigcan', 'hive', 'scarecrow', 'compostbin', 'sprinkler', 'greenhouse']) {
@@ -102,20 +108,44 @@ function botIntent(world) {
       }
     }
   }
+  // Season-quest crop: this season's unfinished harvest quest gets
+  // sowing priority so the quest board actually completes.
+  const seasonId = seasonOf(world).id;
+  const questCrop = (() => {
+    const q = world.quests.find((qq) => !qq.done && qq.season === seasonId && qq.kind === 'harvest');
+    if (!q) return null;
+    const planted = beds.filter((b) => b.state === 'planted' && q.crops.includes(b.crop)).length;
+    const inBasket = q.crops.reduce((n, c) => n + (world.basket[c] || []).length, 0);
+    if (q.progress + planted + inBasket >= q.target + 1) return null;
+    const owned = q.crops.find((c) => (world.seeds[c] || 0) > 0);
+    if (owned) return owned;
+    const buyable = q.crops.find((c) => !CROPS[c].hybrid && world.coins >= CROPS[c].seedCost + 5);
+    return buyable ? 'buy:' + buyable : null;
+  })();
+  if (questCrop && questCrop.startsWith('buy:')) return { buySeed: questCrop.slice(4) };
+
   // Work priorities.
   const ripe = beds.findIndex((b) => b.state === 'planted' && stageOf(b.growth) === RIPE_STAGE);
   if (ripe >= 0) return { tool: 'harvest', toolBed: ripe };
+  // Each pest gets its own counter-tool.
   const pest = beds.findIndex((b) => b.pest);
-  if (pest >= 0) return { tool: 'shoo', toolBed: pest };
+  if (pest >= 0) {
+    const kind = beds[pest].pest.kind || 'aphid';
+    const tool = PESTS[kind].tool;
+    if (tool === 'spray' && world.coins < TUNING.sprayCost) { /* fall through, earn first */ }
+    else if (tool === 'salt' && world.coins < TUNING.saltCost) { /* fall through */ }
+    else return { tool, toolBed: pest };
+  }
   const dry = beds.findIndex((b) => b.state === 'planted' && b.moisture < 0.35 && stageOf(b.growth) < RIPE_STAGE);
   if (dry >= 0 && world.canCharges > 0) return { tool: 'can', toolBed: dry };
   const tilled = beds.findIndex((b) => b.state === 'tilled');
   if (tilled >= 0 && seed) {
-    // Sow the order crop while the order is still short of its quantity.
-    let sowSeed = seed;
-    if (world.order && (world.seeds[world.order.crop] || 0) > 0) {
-      const planted = beds.filter((b) => b.state === 'planted' && b.crop === world.order.crop).length;
-      if (orderHave + planted < world.order.qty + 1) sowSeed = world.order.crop;
+    // Sow the quest crop first, then an order crop still short.
+    let sowSeed = questCrop || seed;
+    if (!questCrop) {
+      const short = world.orders.find((o) => (world.seeds[o.crop] || 0) > 0
+        && (world.basket[o.crop] || []).length + beds.filter((b) => b.state === 'planted' && b.crop === o.crop).length < o.qty + 1);
+      if (short) sowSeed = short.crop;
     }
     return { tool: 'seeds', seed: sowSeed, toolBed: tilled };
   }
@@ -159,7 +189,60 @@ check('bees breed a hybrid', Object.keys(year.discovered).length >= 1,
 check('bot delivers orders', year.stats.ordersDone >= 1, 'orders=' + year.stats.ordersDone);
 check('five growth stages observed', stagesSeen.size === 5, 'stages=' + [...stagesSeen].sort().join(','));
 check('daily cross contract completes', year.stats.contracts >= 1, 'contracts=' + year.stats.contracts);
+check('season quests complete', questsDoneCount(year) >= 10,
+  'quests=' + questsDoneCount(year) + '/12 done: ' + year.quests.filter((q) => q.done).map((q) => q.id).join(','));
+check('market board holds three orders', year.orders.length === 3 && year.stats.ordersDone >= 3,
+  'ordersDone=' + year.stats.ordersDone + ' board=' + year.orders.map((o) => o.crop).join(','));
+check('hollow events occur', year.stats.eventsSeen >= 1, 'eventsSeen=' + year.stats.eventsSeen);
+check('bot handles multiple pest kinds', Object.values(year.stats.pestsHandled).filter((n) => n > 0).length >= 3,
+  'handled=' + JSON.stringify(year.stats.pestsHandled));
 console.log('festival score=' + (year.festival ? year.festival.score : 0) + ' coins=' + year.coins + ' hash=' + hashWorld(year));
+
+// Five pests, five counters: the wrong tool never clears a pest, the
+// right one always does. The crow is countered by netting its bed.
+function pestTrial(kind) {
+  const w = createWorld(11);
+  w.coins = 100;
+  applyTool(w, 7, 'hoe');
+  w.gardener.seed = 'sunberry';
+  applyTool(w, 7, 'seeds');
+  w.beds[7].growth = 0.5;
+  w.beds[7].pest = { kind, x: 0, y: 0, wobble: 0 };
+  const wrongTool = kind === 'aphid' ? 'spray' : 'shoo';
+  applyTool(w, 7, wrongTool);
+  const survivedWrong = !!w.beds[7].pest;
+  applyTool(w, 7, PESTS[kind].tool);
+  return survivedWrong && !w.beds[7].pest;
+}
+for (const kind of ['aphid', 'mite', 'snail', 'mole']) {
+  check('pest counter works: ' + kind + ' -> ' + PESTS[kind].tool, pestTrial(kind));
+}
+function crowTrial(netIt) {
+  const w = createWorld(13);
+  w.coins = 100;
+  applyTool(w, 7, 'hoe');
+  w.gardener.seed = 'sunberry';
+  applyTool(w, 7, 'seeds');
+  w.beds[7].growth = 1;
+  w.dayTime = 60;
+  w.crow = { bed: 7, x: 0, y: 0, tx: 0, ty: 0, timer: 0.05, perched: true, wobble: 0 };
+  if (netIt) applyTool(w, 7, 'net');
+  for (let s = 0; s < 30; s++) step(w, 1 / 60, {});
+  return w.beds[7].state === 'planted';
+}
+check('crow steals an un-netted ripe crop', crowTrial(false) === false);
+check('netting saves the crop from the crow', crowTrial(true) === true);
+// Salt ring prevention: a salted bed refuses snails.
+{
+  const w = createWorld(17);
+  w.coins = 100;
+  applyTool(w, 7, 'hoe');
+  w.gardener.seed = 'sunberry';
+  applyTool(w, 7, 'seeds');
+  applyTool(w, 7, 'salt');
+  check('salt ring guards the bed for 2 days', w.day <= w.beds[7].saltUntil && w.beds[7].saltUntil === w.day + TUNING.saltRingDays,
+    'saltUntil=' + w.beds[7].saltUntil + ' day=' + w.day);
+}
 
 // Determinism: same seed, same year.
 const again = runYear(42);
