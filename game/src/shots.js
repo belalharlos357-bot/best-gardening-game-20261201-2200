@@ -84,8 +84,8 @@ function richSummerGarden(seed) {
   bee.progress = 1.8; // of 3s with the hive
   bee.leg = 1;
   const c1 = bedCenter(1);
-  bee.x = c1.x + 40;
-  bee.y = c1.y - 34;
+  bee.x = c1.x + 52;
+  bee.y = c1.y - 18;
   bee.pollen = true;
   for (let bi = 1; bi < world.bees.length; bi++) {
     world.bees[bi].pair = null;
@@ -97,15 +97,17 @@ function richSummerGarden(seed) {
   bee2.y = 300;
   bee2.tx = 700;
   bee2.ty = 280;
-  world.bees[2].x = 300;
-  world.bees[2].y = 470;
-  world.bees[3].x = 760;
-  world.bees[3].y = 180;
+  world.bees[2].x = 180;
+  world.bees[2].y = 540;
+  world.bees[3].x = 800;
+  world.bees[3].y = 205;
 
-  // Gardener caught mid-water on bed 14 (thirsty Sunberry).
+  // Gardener caught mid-water on bed 14 (thirsty Sunberry), standing
+  // left of the bed so the big can and its spray arc land on the crop
+  // without covering any bed label.
   const c14 = bedCenter(14);
-  world.gardener.x = c14.x - 6;
-  world.gardener.y = c14.y + 56;
+  world.gardener.x = c14.x - 72;
+  world.gardener.y = c14.y + 62;
   world.gardener.tool = 'can';
   world.gardener.seed = 'sunberry';
   world.gardener.facing = 1;
@@ -159,8 +161,8 @@ export function buildShot(name, seed) {
     bee.progress = 2.55; // of 3s with the hive
     bee.leg = 1;
     const c9 = bedCenter(9);
-    bee.x = c9.x - 26;
-    bee.y = c9.y - 42;
+    bee.x = c9.x - 30;
+    bee.y = c9.y - 8;
     bee.pollen = true;
     for (let bi = 1; bi < world.bees.length; bi++) {
       world.bees[bi].pair = null;
@@ -173,15 +175,17 @@ export function buildShot(name, seed) {
     world.bees[2].y = 470;
     world.bees[3].x = 520;
     world.bees[3].y = 180;
-    // Gardener beside the cross, seed pouch in hand, watching the bee work.
-    world.gardener.x = c9.x + 34;
-    world.gardener.y = c9.y + 58;
-    world.gardener.tool = 'seeds';
+    // Gardener watering the Honeygourd contract parent (bed 9) so its
+    // bloom window stays open while the bee finishes the cross.
+    world.gardener.x = c9.x - 76;
+    world.gardener.y = c9.y + 62;
+    world.gardener.tool = 'can';
     world.gardener.seed = 'emberroot';
-    world.gardener.facing = -1;
-    world.gardener.actionTimer = 0;
-    world.gardener.actionBed = null;
-    return { world, screen: 'play', banner: { x: 560, y: 126, text: '✿ BEE CROSS: Stargourd 85% ✿', color: '#6d4fc2' } };
+    world.gardener.facing = 1;
+    world.gardener.actionTimer = 0.4;
+    world.gardener.actionBed = 9;
+    world.beds[9].waterFx = 0.8;
+    return { world, screen: 'play' };
   }
   if (name === 'festival') {
     const world = createWorld(seed);
@@ -194,9 +198,9 @@ export function buildShot(name, seed) {
     world.upgrades = { bigcan: true, hive: true, scarecrow: true, compostbin: true, sprinkler: true, greenhouse: true };
     spawnBees(world);
     world.canCharges = 12;
-    world.seeds = { pippea: 2, sunberry: 3, emberpepper: 1, starroot: 2, honeygourd: 1, frostmint: 4, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, stargourd: 1 };
+    world.seeds = { pippea: 2, sunberry: 3, emberpepper: 1, starroot: 2, honeygourd: 1, frostmint: 4, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, stargourd: 1, frostgourd: 1 };
     world.basket = { honeygourd: [3, 3], starroot: [3], stargourd: [3] };
-    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, stargourd: true };
+    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, stargourd: true, frostgourd: true };
     world.stats = { earned: 2418, harvested: 88, ordersDone: 9, crosses: 11, contracts: 6, pestsShooed: 14 };
     const autumnBeds = [
       ['honeygourd', 1], ['starroot', 1], ['stargourd', 0.9], ['emberroot', 0.8], ['starroot', 0.65], ['honeygourd', 0.7],

@@ -14,7 +14,7 @@ A gardening game about breeding. Tend 24 beds through a 28-day year of four seas
 - **Daily Cross Contracts.** Every morning the hollow asks for one hybrid. The panel names the two parents, their current stages, the reward, and the next step ("Plant both parents side by side", "Bee crossing… 85%", "Harvest the crossed crop to collect!"). Bees favour the contract pair, and completed contracts add to the festival score.
 - **Companion planting.** A different crop next door makes both grow 25% faster (dashed green links on screen), so bed layout is a real decision.
 - **Bees you can watch.** Bees pick a crossable pair, shuttle pollen along a glowing arc with a BEE CROSS progress pill, and mark both beds CROSSED. A Bee Hive doubles the crew and the speed.
-- **Soil that remembers.** Every bed carries moisture between days — dark soil is wet, thirsty crops wilt and stop growing. The can holds 6 charges (12 with the Grand Can) and refills at the well.
+- **Soil that remembers water.** Every bed carries moisture between days — the blue bar under each crop shows stored water, dark soil is wet, and thirsty crops wilt and stop growing. The can holds 6 charges (12 with the Grand Can) and refills at the well.
 - **Seasons on screen.** The season calendar shows all 28 days with today ringed; crops grow 60% faster in season, crawl out of it, and frost nips young crops unless the Glass Greenhouse stands.
 - **Weather with a forecast.** Sun, rain, dry spells and frost roll from seasonal odds; tomorrow's forecast is always shown.
 - **Quality stars.** Watering, compost, crossing and pest-free days earn care; a well-tended crop harvests at ★★★ and sells for 2.2×.
