@@ -160,6 +160,12 @@ function drainEvents() {
       spawnSparkles(fx, (a.x + b.x) / 2, (a.y + b.y) / 2 - 30, '#c9a0f2', 24);
       addText(fx, (a.x + b.x) / 2, (a.y + b.y) / 2 - 64, '✿ CROSSED → ' + CROPS[ev.hybrid].name + '!', '#e6dcff', 20);
       audio.cross();
+    } else if (ev.kind === 'contract') {
+      const c = bedCenter(ev.bed);
+      spawnSparkles(fx, c.x, c.y - 20, '#ffe97a', 30);
+      addText(fx, 450, 150, '✿ CROSS CONTRACT COMPLETE: ' + CROPS[ev.hybrid].name + ' +' + ev.reward + ' coins! ✿', '#ffe97a', 24);
+      audio.coin();
+      announce('Cross Contract complete: ' + CROPS[ev.hybrid].name + '.');
     } else if (ev.kind === 'pop') {
       const c = bedCenter(ev.bed);
       spawnSparkles(fx, c.x, c.y - 10, '#e5534b', 12);

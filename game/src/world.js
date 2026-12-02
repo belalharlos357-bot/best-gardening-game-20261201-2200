@@ -7,7 +7,7 @@ import {
   COLS, ROWS, TUNING, SEASONS, DAYS_PER_SEASON, YEAR_DAYS,
   WEATHER_ODDS, UPGRADES, bedCenter, WELL,
 } from './config.js';
-import { CROPS, BASE_CROP_IDS, hybridFor, stageOf } from './crops.js';
+import { CROPS, BASE_CROP_IDS, HYBRID_IDS, hybridFor, stageOf, BLOOM_STAGE, RIPE_STAGE } from './crops.js';
 import { makeRng, clamp, dist } from './random.js';
 
 const BED_COUNT = COLS * ROWS;
@@ -57,6 +57,99 @@ function makeOrder(rng, day) {
   return { crop, qty, reward, rep: 2, name: rng.pick(['Mabel', 'Old Tom', 'Priya', 'June', 'Felix', 'Ana']) };
 }
 
+// The daily Cross Contract: one hybrid the hollow asks for today. It turns
+// breeding from a happy accident into the day's plan — plant the two parents
+// side by side, align their bloom windows, let a bee cross them, then
+// harvest a crossed crop to collect the reward. Targets prefer hybrids not
+// yet discovered, so the contract walks the player through the ledger.
+export function makeContract(rng, day, discovered) {
+  const seasonId = SEASONS[seasonIndexOfDay(day)].id;
+  const undiscovered = HYBRID_IDS.filter((id) => !discovered[id]);
+  const pool = undiscovered.length ? undiscovered : HYBRID_IDS;
+  const seasonal = pool.filter((id) => CROPS[id].parents.some((p) => CROPS[p].season === seasonId));
+  const hybrid = rng.pick(seasonal.length ? seasonal : pool);
+  const crop = CROPS[hybrid];
+  return {
+    hybrid,
+    parents: [...crop.parents],
+    reward: 30 + crop.sell,
+    rep: 2,
+    done: false,
+    day,
+  };
+}
+
+// The best bed currently growing a crop (highest growth), or -1.
+export function bestBedOf(world, cropId) {
+  let best = -1;
+  let bestGrowth = -1;
+  world.beds.forEach((b, i) => {
+    if (b.state === 'planted' && b.crop === cropId && b.growth > bestGrowth) {
+      best = i;
+      bestGrowth = b.growth;
+    }
+  });
+  return best;
+}
+
+// The two beds that currently represent the contract: the live bee pair
+// when a cross is in flight, else the best bed of each parent.
+export function contractPairBeds(world) {
+  const c = world.contract;
+  if (!c) return [-1, -1];
+  for (const bee of world.bees) {
+    if (bee.pair && bee.pair[2] === c.hybrid) return [bee.pair[0], bee.pair[1]];
+  }
+  return [bestBedOf(world, c.parents[0]), bestBedOf(world, c.parents[1])];
+}
+
+// Contract progress for the HUD: what the gardener should do next, and how
+// close the cross is. Pure read of world state — the panel and the bot
+// both consume it.
+export function contractState(world) {
+  const c = world.contract;
+  if (!c) return null;
+  const target = CROPS[c.hybrid];
+  if (c.done) return { status: 'done', pct: 1, text: 'Cross complete — +' + c.reward + ' coins banked!' };
+  const crossed = world.beds.findIndex((b) => b.state === 'planted' && b.crossedWith === c.hybrid);
+  if (crossed >= 0) {
+    const ripe = stageOf(world.beds[crossed].growth) === RIPE_STAGE;
+    return {
+      status: 'crossed', pct: ripe ? 0.95 : 0.85,
+      text: ripe ? 'Harvest the crossed ' + CROPS[world.beds[crossed].crop].name + ' to collect!' : 'Crossed! Let it ripen, then harvest.',
+    };
+  }
+  for (const bee of world.bees) {
+    if (bee.pair && bee.pair[2] === c.hybrid) {
+      const need = TUNING.beeCrossSeconds / (world.upgrades.hive ? 2 : 1);
+      const pct = clamp(bee.progress / need, 0, 1);
+      return { status: 'crossing', pct: 0.55 + pct * 0.3, text: 'Bee crossing… ' + Math.round(pct * 100) + '%' };
+    }
+  }
+  const [pa, pb] = c.parents;
+  const ia = bestBedOf(world, pa);
+  const ib = bestBedOf(world, pb);
+  const nameA = CROPS[pa].name;
+  const nameB = CROPS[pb].name;
+  if (ia < 0 || ib < 0) {
+    const missing = ia < 0 ? nameA : nameB;
+    return { status: 'plant', pct: 0.1, text: 'Plant ' + missing + ' beside its partner.' };
+  }
+  const adjacent = neighbours(ia).includes(ib);
+  if (!adjacent) return { status: 'plant', pct: 0.25, text: 'Grow ' + nameA + ' and ' + nameB + ' side by side.' };
+  const sa = stageOf(world.beds[ia].growth);
+  const sb = stageOf(world.beds[ib].growth);
+  if (sa >= BLOOM_STAGE && sb >= BLOOM_STAGE) {
+    return { status: 'bloom', pct: 0.55, text: 'Both blooming — a bee will cross them!' };
+  }
+  const lagging = sa < sb ? nameA : nameB;
+  const dry = world.beds[ia].wilted || world.beds[ib].wilted;
+  return {
+    status: 'grow', pct: 0.4,
+    text: dry ? 'A parent is thirsty — water it!' : 'Grow ' + lagging + ' to bloom (' + (sa < sb ? 'Bud→Bloom' : 'Bud→Bloom') + ').',
+  };
+}
+
 export function createWorld(seed) {
   const rng = makeRng(seed);
   const beds = [];
@@ -81,11 +174,12 @@ export function createWorld(seed) {
     seeds: { pippea: 4, sunberry: 2, emberpepper: 0, starroot: 0, honeygourd: 0, frostmint: 1 },
     basket: {}, // cropId -> [stars, ...]
     order: makeOrder(rng, 1),
+    contract: makeContract(rng, 1, {}),
     upgrades: {},
     discovered: {}, // hybridId -> true
     bees: [],
     log: ['Welcome to Beesong Hollow. Till a bed with the hoe (1).'],
-    stats: { earned: 0, harvested: 0, ordersDone: 0, crosses: 0, pestsShooed: 0 },
+    stats: { earned: 0, harvested: 0, ordersDone: 0, crosses: 0, contracts: 0, pestsShooed: 0 },
     festival: null,
     events: [],
   };
@@ -188,7 +282,7 @@ export function applyTool(world, bedIdx, tool) {
   }
   if (tool === 'harvest') {
     if (bed.state !== 'planted') return 'Nothing to harvest here.';
-    if (stageOf(bed.growth) < 3) return CROPS[bed.crop].name + ' is not ripe yet.';
+    if (stageOf(bed.growth) < RIPE_STAGE) return CROPS[bed.crop].name + ' is not ripe yet.';
     return harvestBed(world, bedIdx);
   }
   if (tool === 'shoo') {
@@ -224,6 +318,17 @@ function harvestBed(world, bedIdx) {
     world.seeds[hybridId] = (world.seeds[hybridId] || 0) + got;
     msg += ' Bees crossed it — +' + got + ' ' + CROPS[hybridId].name + ' seed!';
     emit(world, { kind: 'hybridSeed', bed: bedIdx, hybrid: hybridId, count: got });
+    // Completing today's Cross Contract pays out on the crossed harvest.
+    const c = world.contract;
+    if (c && !c.done && c.hybrid === hybridId) {
+      c.done = true;
+      world.coins += c.reward;
+      world.stats.earned += c.reward;
+      world.rep += c.rep;
+      world.stats.contracts += 1;
+      msg += ' Cross Contract complete: +' + c.reward + ' coins, +' + c.rep + ' reputation!';
+      emit(world, { kind: 'contract', bed: bedIdx, hybrid: hybridId, reward: c.reward });
+    }
   }
   emit(world, { kind: 'harvest', bed: bedIdx, crop: cropId, stars });
   bed.state = 'tilled';
@@ -313,7 +418,7 @@ export function buyUpgrade(world, upgradeId) {
 function endDay(world) {
   // Crows steal one ripe crop overnight unless a scarecrow stands guard.
   if (!world.upgrades.scarecrow) {
-    const ripe = world.beds.map((b, i) => (b.state === 'planted' && stageOf(b.growth) === 3 ? i : -1)).filter((i) => i >= 0);
+    const ripe = world.beds.map((b, i) => (b.state === 'planted' && stageOf(b.growth) === RIPE_STAGE ? i : -1)).filter((i) => i >= 0);
     if (ripe.length && world.rng.chance(0.55)) {
       const i = world.rng.pick(ripe);
       const stolen = world.beds[i].crop;
@@ -339,13 +444,14 @@ function endDay(world) {
     pushLog(world, 'The sprinkler line watered every bed at dawn.');
   }
   if (!world.order) world.order = makeOrder(world.rng, world.day);
+  world.contract = makeContract(world.rng, world.day, world.discovered);
   emit(world, { kind: 'day', day: world.day });
   pushLog(world, 'Day ' + world.day + ' — ' + seasonOf(world).name + ', ' + world.weather + '.');
 }
 
 function finishYear(world) {
   const hybrids = Object.keys(world.discovered).length;
-  const score = world.stats.earned + world.rep * 15 + hybrids * 40 + world.stats.harvested * 2;
+  const score = world.stats.earned + world.rep * 15 + hybrids * 40 + world.stats.contracts * 60 + world.stats.harvested * 2;
   let rank = 'Seedling Keeper';
   if (score >= 4500) rank = 'Grand Beekeeper of the Hollow';
   else if (score >= 2600) rank = 'Master Gardener';
@@ -362,11 +468,11 @@ function crossablePairs(world) {
   const pairs = [];
   for (let i = 0; i < BED_COUNT; i++) {
     const a = world.beds[i];
-    if (a.state !== 'planted' || stageOf(a.growth) < 2 || a.crossedWith) continue;
+    if (a.state !== 'planted' || stageOf(a.growth) < BLOOM_STAGE || a.crossedWith) continue;
     for (const j of neighbours(i)) {
       if (j <= i) continue;
       const b = world.beds[j];
-      if (b.state !== 'planted' || stageOf(b.growth) < 2 || b.crossedWith) continue;
+      if (b.state !== 'planted' || stageOf(b.growth) < BLOOM_STAGE || b.crossedWith) continue;
       if (a.crop === b.crop) continue;
       const hybrid = hybridFor(a.crop, b.crop);
       if (hybrid) pairs.push([i, j, hybrid]);
@@ -381,7 +487,12 @@ function stepBees(world, dt) {
     bee.wobble += dt * 6;
     if (!bee.pair) {
       if (pairs.length) {
-        bee.pair = pairs[world.rng.int(0, pairs.length - 1)];
+        // Bees favour today's Cross Contract pair — the hollow's request
+        // gets pollinated first, which makes the daily goal achievable.
+        const wanted = world.contract && !world.contract.done
+          ? pairs.find((p) => p[2] === world.contract.hybrid)
+          : null;
+        bee.pair = wanted || pairs[world.rng.int(0, pairs.length - 1)];
         bee.progress = 0;
         bee.leg = 0;
       } else {
@@ -491,7 +602,7 @@ function stepBeds(world, dt) {
     }
 
     // Frost nips young, cold-hating crops.
-    if (world.weather === 'frost' && !world.upgrades.greenhouse && stageOf(bed.growth) < 2) {
+    if (world.weather === 'frost' && !world.upgrades.greenhouse && stageOf(bed.growth) < BLOOM_STAGE) {
       const hardy = bed.crop === 'frostmint' || bed.crop === 'mintpea' || bed.crop === 'frostgourd';
       if (!hardy) bed.growth = clamp(bed.growth - 0.004 * dt, 0.01, 1);
     }
@@ -576,7 +687,7 @@ export function serialize(world) {
     day: world.day, dayTime: world.dayTime, weather: world.weather, forecast: world.forecast,
     coins: world.coins, rep: world.rep, stamina: world.stamina, canCharges: world.canCharges,
     beds: world.beds.map((b) => ({ ...b, pest: b.pest ? { ...b.pest } : null })),
-    seeds: world.seeds, basket: world.basket, order: world.order,
+    seeds: world.seeds, basket: world.basket, order: world.order, contract: world.contract,
     upgrades: world.upgrades, discovered: world.discovered, stats: world.stats,
     gardener: { x: world.gardener.x, y: world.gardener.y, tool: world.gardener.tool, seed: world.gardener.seed },
     festival: world.festival,
@@ -590,8 +701,8 @@ export function deserialize(json, seed) {
     Object.assign(world, {
       day: d.day, dayTime: d.dayTime, weather: d.weather, forecast: d.forecast,
       coins: d.coins, rep: d.rep, stamina: d.stamina, canCharges: d.canCharges,
-      seeds: d.seeds, basket: d.basket, order: d.order, upgrades: d.upgrades,
-      discovered: d.discovered, stats: d.stats, festival: d.festival,
+      seeds: d.seeds, basket: d.basket, order: d.order, contract: d.contract || world.contract, upgrades: d.upgrades,
+      discovered: d.discovered, stats: { contracts: 0, ...d.stats }, festival: d.festival,
     });
     world.beds = d.beds.map((b) => ({ ...freshBed(), ...b }));
     Object.assign(world.gardener, d.gardener);
@@ -605,7 +716,7 @@ export function deserialize(json, seed) {
 
 // A compact fingerprint for determinism checks.
 export function hashWorld(world) {
-  const parts = [world.day, world.coins, world.stats.harvested, world.stats.crosses];
+  const parts = [world.day, world.coins, world.stats.harvested, world.stats.crosses, world.stats.contracts || 0, world.contract ? world.contract.hybrid : '-'];
   for (const b of world.beds) {
     parts.push(b.state, b.crop || '-', Math.round(b.growth * 1000), Math.round(b.moisture * 1000), b.crossedWith || '-');
   }

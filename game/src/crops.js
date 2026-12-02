@@ -1,7 +1,8 @@
 // The crop catalogue: six base crops and the six hybrids bees can breed by
-// cross-pollinating two different blooming neighbours. Every crop has four
-// visible growth stages (seed, sprout, bloom, ripe) drawn from its shape
-// and colour family.
+// cross-pollinating two different blooming neighbours. Every crop has five
+// visible growth stages (seed, sprout, bud, bloom, ripe) drawn from its
+// shape and colour family. The bud stage is the planning window: it tells
+// the gardener a bloom — and a possible bee cross — is one step away.
 
 export const CROPS = {
   pippea: {
@@ -92,12 +93,18 @@ export function hybridFor(a, b) {
   return null;
 }
 
-// Growth stage from 0..1 progress: 0 seed, 1 sprout, 2 bloom, 3 ripe.
+// Growth stage from 0..1 progress: 0 seed, 1 sprout, 2 bud, 3 bloom, 4 ripe.
+// Bees cross neighbours at bloom or ripe (stage >= BLOOM_STAGE); only ripe
+// crops can be harvested.
+export const BLOOM_STAGE = 3;
+export const RIPE_STAGE = 4;
+
 export function stageOf(growth) {
-  if (growth >= 1) return 3;
-  if (growth >= 0.55) return 2;
-  if (growth >= 0.22) return 1;
+  if (growth >= 1) return RIPE_STAGE;
+  if (growth >= 0.62) return BLOOM_STAGE;
+  if (growth >= 0.38) return 2;
+  if (growth >= 0.16) return 1;
   return 0;
 }
 
-export const STAGE_NAMES = ['Seed', 'Sprout', 'Bloom', 'Ripe'];
+export const STAGE_NAMES = ['Seed', 'Sprout', 'Bud', 'Bloom', 'Ripe'];

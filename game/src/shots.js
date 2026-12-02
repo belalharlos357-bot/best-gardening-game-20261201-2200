@@ -41,36 +41,37 @@ function richSummerGarden(seed) {
   world.basket = { sunberry: [3, 2], pippea: [3] };
   world.discovered = { sunpea: true, emberberry: true };
   world.order = { crop: 'emberpepper', qty: 3, reward: 98, rep: 2, name: 'Mabel' };
-  world.stats = { earned: 214, harvested: 19, ordersDone: 3, crosses: 4, pestsShooed: 5 };
+  world.contract = { hybrid: 'emberberry', parents: ['sunberry', 'emberpepper'], reward: 62, rep: 2, done: false, day: 11 };
+  world.stats = { earned: 214, harvested: 19, ordersDone: 3, crosses: 4, contracts: 1, pestsShooed: 5 };
   world.log = ['Bees crossed Sunberry × Emberpepper → Emberberry!', 'Harvested Sunberry (★★★). +1 Emberberry seed!'];
 
-  // Row 0: ripe + blooming summer crops with a live cross in progress.
+  // Row 0: ripe + blooming summer crops with a live contract cross in progress.
   plant(world, 0, 'sunberry', 1, 0.85, { crossedWith: 'emberberry' });
-  plant(world, 1, 'emberpepper', 0.82, 0.8);
-  plant(world, 2, 'sunberry', 0.7, 0.75);
-  plant(world, 3, 'emberpepper', 0.35, 0.7);
+  plant(world, 1, 'emberpepper', 0.78, 0.8);
+  plant(world, 2, 'sunberry', 0.72, 0.75);
+  plant(world, 3, 'emberpepper', 0.5, 0.7);
   plant(world, 4, 'pippea', 1, 0.6);
-  plant(world, 5, 'sunberry', 0.5, 0.9, { composted: true });
-  // Row 1: every growth stage on show.
+  plant(world, 5, 'sunberry', 0.3, 0.9, { composted: true });
+  // Row 1: all five growth stages on show (seed, sprout, bud, bloom, ripe).
   plant(world, 6, 'pippea', 0.08, 0.85);
-  plant(world, 7, 'sunberry', 0.3, 0.8);
-  plant(world, 8, 'emberpepper', 0.62, 0.85);
+  plant(world, 7, 'sunberry', 0.45, 0.8);
+  plant(world, 8, 'emberpepper', 0.8, 0.85);
   plant(world, 9, 'sunberry', 1, 0.7, { pest: true });
-  plant(world, 10, 'emberberry', 0.66, 0.85, { composted: true });
-  plant(world, 11, 'pippea', 0.45, 0.35);
+  plant(world, 10, 'emberberry', 0.85, 0.85, { composted: true });
+  plant(world, 11, 'pippea', 0.28, 0.35);
   // Row 2: autumn bets planted early + the bed being watered.
-  plant(world, 12, 'starroot', 0.4, 0.8);
-  plant(world, 13, 'honeygourd', 0.25, 0.75);
+  plant(world, 12, 'starroot', 0.5, 0.8);
+  plant(world, 13, 'honeygourd', 0.3, 0.75);
   plant(world, 14, 'sunberry', 0.9, 0.3);
   plant(world, 15, 'emberpepper', 0.55, 0.85);
-  plant(world, 16, 'sunpea', 0.75, 0.8);
+  plant(world, 16, 'sunpea', 0.8, 0.8);
   world.beds[17].state = 'tilled';
   world.beds[17].moisture = 0.5;
   // Row 3: mixed late beds.
-  plant(world, 18, 'frostmint', 0.3, 0.7);
-  plant(world, 19, 'sunberry', 0.15, 0.85);
+  plant(world, 18, 'frostmint', 0.35, 0.7);
+  plant(world, 19, 'sunberry', 0.12, 0.85);
   plant(world, 20, 'emberpepper', 1, 0.65);
-  plant(world, 21, 'pippea', 0.6, 0.8);
+  plant(world, 21, 'pippea', 0.5, 0.8);
   world.beds[22].state = 'tilled';
   world.beds[22].moisture = 0.45;
   // bed 23 stays grass.
@@ -123,28 +124,64 @@ export function buildShot(name, seed) {
     return { world: richSummerGarden(seed), screen: 'title' };
   }
   if (name === 'breeding') {
-    const world = richSummerGarden(seed);
-    world.day = 12;
-    world.coins = 164;
-    world.discovered = { sunpea: true, emberberry: true, mintpea: true };
-    world.seeds.emberberry = 3;
-    world.seeds.mintpea = 2;
-    world.log = ['Bees crossed Pippea × Frostmint → Mintpea!', 'Harvested Emberpepper (★★★). +2 Emberberry seed!'];
-    // A second cross nearly done, gardener watching with the seed pouch.
+    // Autumn: a different season, a different cross — Starroot × Honeygourd
+    // becoming Stargourd, today's contract at 85%, ledger at 4 of 6.
+    const world = createWorld(seed);
+    world.day = 18; // Autumn, day 4
+    world.dayTime = 60;
+    world.weather = 'sun';
+    world.forecast = 'frost';
+    world.coins = 286;
+    world.rep = 11;
+    world.stamina = 15;
+    world.upgrades = { bigcan: true, hive: true, scarecrow: true, compostbin: true };
+    spawnBees(world);
+    world.canCharges = 10;
+    world.seeds = { pippea: 1, sunberry: 2, emberpepper: 1, starroot: 3, honeygourd: 2, frostmint: 2, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1 };
+    world.basket = { starroot: [3, 2], honeygourd: [3] };
+    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true };
+    world.order = { crop: 'starroot', qty: 4, reward: 186, rep: 2, name: 'Felix' };
+    world.contract = { hybrid: 'stargourd', parents: ['starroot', 'honeygourd'], reward: 102, rep: 2, done: false, day: 18 };
+    world.stats = { earned: 1180, harvested: 46, ordersDone: 5, crosses: 7, contracts: 3, pestsShooed: 9 };
+    world.log = ['Bees crossed Emberpepper × Starroot → Emberroot!', 'Cross Contract complete: Mintpea +57 coins!'];
+    const autumn = [
+      ['starroot', 1], ['honeygourd', 0.85], ['emberroot', 0.75], ['starroot', 0.5], ['honeygourd', 0.3], ['frostmint', 0.45],
+      ['emberpepper', 0.55], ['starroot', 0.3], ['starroot', 0.8], ['honeygourd', 0.75], ['emberberry', 0.65], ['pippea', 0.5],
+      ['honeygourd', 1], ['starroot', 0.65], ['frostmint', 0.7], ['emberroot', 0.45], ['sunberry', 0.3], ['starroot', 0.12],
+      ['mintpea', 0.8], ['honeygourd', 0.55], ['starroot', 0.9], ['emberpepper', 0.28], ['frostmint', 0.5], ['honeygourd', 0.08],
+    ];
+    autumn.forEach(([crop, growth], i) => plant(world, i, crop, growth, 0.8, { composted: i % 4 === 0, pest: i === 13 }));
+    world.beds[2].crossedWith = 'emberroot';
+    settle(world, 0.4);
+    // Contract cross at 85%: Starroot (bed 8) × Honeygourd (bed 9).
     const bee = world.bees[0];
-    bee.progress = 2.7;
-    const c2 = bedCenter(2);
-    bee.x = c2.x - 24;
-    bee.y = c2.y - 40;
-    const c8 = bedCenter(8);
-    world.gardener.x = c8.x + 30;
-    world.gardener.y = c8.y + 58;
+    bee.pair = [8, 9, 'stargourd'];
+    bee.progress = 2.55; // of 3s with the hive
+    bee.leg = 1;
+    const c9 = bedCenter(9);
+    bee.x = c9.x - 26;
+    bee.y = c9.y - 42;
+    bee.pollen = true;
+    for (let bi = 1; bi < world.bees.length; bi++) {
+      world.bees[bi].pair = null;
+      world.bees[bi].progress = 0;
+      world.bees[bi].pollen = false;
+    }
+    world.bees[1].x = 240;
+    world.bees[1].y = 210;
+    world.bees[2].x = 700;
+    world.bees[2].y = 470;
+    world.bees[3].x = 520;
+    world.bees[3].y = 180;
+    // Gardener beside the cross, seed pouch in hand, watching the bee work.
+    world.gardener.x = c9.x + 34;
+    world.gardener.y = c9.y + 58;
     world.gardener.tool = 'seeds';
-    world.gardener.seed = 'emberberry';
+    world.gardener.seed = 'emberroot';
+    world.gardener.facing = -1;
     world.gardener.actionTimer = 0;
     world.gardener.actionBed = null;
-    world.beds[14].waterFx = 0;
-    return { world, screen: 'play', banner: { x: 430, y: 106, text: '✿ NEW CROSS: Emberberry! ✿', color: '#e6dcff' } };
+    return { world, screen: 'play', banner: { x: 560, y: 126, text: '✿ BEE CROSS: Stargourd 85% ✿', color: '#6d4fc2' } };
   }
   if (name === 'festival') {
     const world = createWorld(seed);
@@ -160,7 +197,7 @@ export function buildShot(name, seed) {
     world.seeds = { pippea: 2, sunberry: 3, emberpepper: 1, starroot: 2, honeygourd: 1, frostmint: 4, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, stargourd: 1 };
     world.basket = { honeygourd: [3, 3], starroot: [3], stargourd: [3] };
     world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, stargourd: true };
-    world.stats = { earned: 2418, harvested: 88, ordersDone: 9, crosses: 11, pestsShooed: 14 };
+    world.stats = { earned: 2418, harvested: 88, ordersDone: 9, crosses: 11, contracts: 6, pestsShooed: 14 };
     const autumnBeds = [
       ['honeygourd', 1], ['starroot', 1], ['stargourd', 0.9], ['emberroot', 0.8], ['starroot', 0.65], ['honeygourd', 0.7],
       ['frostmint', 0.6], ['emberpepper', 0.85], ['starroot', 1], ['honeygourd', 0.5], ['mintpea', 0.75], ['sunberry', 0.4],
@@ -174,9 +211,11 @@ export function buildShot(name, seed) {
     world.gardener.y = c.y + 56;
     world.gardener.tool = 'harvest';
     world.gardener.seed = 'stargourd';
-    // End the year: sleep through day 28 into the festival.
+    // End the year: sleep through day 28 into the festival. Bees rest —
+    // no cross pills compete with the festival card.
     world.day = 28;
     step(world, 1 / 60, { sleep: true });
+    for (const bee of world.bees) { bee.pair = null; bee.pollen = false; bee.progress = 0; }
     return { world, screen: 'festival' };
   }
   // Fallback: a fresh garden after a few honest actions.

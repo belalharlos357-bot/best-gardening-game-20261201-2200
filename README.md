@@ -6,13 +6,14 @@
 
 Entered in [make.fun's best gardening game competition](https://make.fun/bounty/best-gardening-game-20261201-2200?ref=wh5aaqez).
 
-A gardening game about breeding. Tend 24 beds through a 28-day year of four seasons — till, sow, water with the can in your hand, harvest starred produce — and let your **bees cross-pollinate blooming neighbours** into six hybrid crops no shop sells. Plant different crops side by side and they boost each other; when two bloom together, a bee shuttles pollen between them, and harvesting a crossed crop yields hybrid seed for the next planting.
+A gardening game about breeding. Tend 24 beds through a 28-day year of four seasons — till, sow, water with the can in your hand, harvest starred produce — and let your **bees cross-pollinate blooming neighbours** into six hybrid crops no shop sells. Crops grow through **five visible stages** (seed → sprout → bud → bloom → ripe); the bud stage is your planning signal that a bloom — and a possible cross — is one step away. Plant different crops side by side and they boost each other; when two bloom together, a bee shuttles pollen between them, and harvesting a crossed crop yields hybrid seed for the next planting. Each day brings a **Cross Contract**: breed the named hybrid for bonus coins and reputation, with the parent beds outlined in gold and a progress bar tracking the cross.
 
 ## The garden
 
-- **Six base crops, six bee-bred hybrids.** Pippea, Sunberry, Emberpepper, Starroot, Honeygourd and Frostmint each favour a season and show four growth stages (seed → sprout → bloom → ripe). Crossed pairs breed Sunpea, Emberberry, Mintpea, Emberroot, Stargourd and Frostgourd — faster or richer than either parent, tracked in the Breeding Ledger.
+- **Six base crops, six bee-bred hybrids.** Pippea, Sunberry, Emberpepper, Starroot, Honeygourd and Frostmint each favour a season and show five growth stages (seed → sprout → bud → bloom → ripe). Crossed pairs breed Sunpea, Emberberry, Mintpea, Emberroot, Stargourd and Frostgourd — faster or richer than either parent, tracked in the Breeding Ledger.
+- **Daily Cross Contracts.** Every morning the hollow asks for one hybrid. The panel names the two parents, their current stages, the reward, and the next step ("Plant both parents side by side", "Bee crossing… 85%", "Harvest the crossed crop to collect!"). Bees favour the contract pair, and completed contracts add to the festival score.
 - **Companion planting.** A different crop next door makes both grow 25% faster (dashed green links on screen), so bed layout is a real decision.
-- **Bees you can watch.** Bees pick a crossable pair, shuttle pollen with a visible progress arc, and mark both beds CROSSED. A Bee Hive doubles the crew and the speed.
+- **Bees you can watch.** Bees pick a crossable pair, shuttle pollen along a glowing arc with a BEE CROSS progress pill, and mark both beds CROSSED. A Bee Hive doubles the crew and the speed.
 - **Soil that remembers.** Every bed carries moisture between days — dark soil is wet, thirsty crops wilt and stop growing. The can holds 6 charges (12 with the Grand Can) and refills at the well.
 - **Seasons on screen.** The season calendar shows all 28 days with today ringed; crops grow 60% faster in season, crawl out of it, and frost nips young crops unless the Glass Greenhouse stands.
 - **Weather with a forecast.** Sun, rain, dry spells and frost roll from seasonal odds; tomorrow's forecast is always shown.
