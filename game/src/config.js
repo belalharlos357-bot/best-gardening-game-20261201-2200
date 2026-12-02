@@ -54,14 +54,18 @@ export const WEATHERS = {
   rain: { id: 'rain', name: 'Rain', icon: 'rain' },
   drought: { id: 'drought', name: 'Dry spell', icon: 'dry' },
   frost: { id: 'frost', name: 'Frost', icon: 'frost' },
+  storm: { id: 'storm', name: 'Storm', icon: 'storm' },
+  heat: { id: 'heat', name: 'Heatwave', icon: 'heat' },
 };
 
-// Seasonal weather odds: [sun, rain, drought, frost].
+// Seasonal weather odds: [sun, rain, drought, frost, storm, heat].
+// Storms soak every bed twice as fast as rain (but stir up snails and
+// blight); heatwaves dry the soil fast yet push summer crops +20%.
 export const WEATHER_ODDS = {
-  spring: [0.5, 0.4, 0.1, 0.0],
-  summer: [0.55, 0.2, 0.25, 0.0],
-  autumn: [0.45, 0.35, 0.1, 0.1],
-  winter: [0.3, 0.15, 0.05, 0.5],
+  spring: [0.42, 0.3, 0.06, 0.0, 0.14, 0.08],
+  summer: [0.45, 0.14, 0.2, 0.0, 0.06, 0.15],
+  autumn: [0.4, 0.26, 0.07, 0.08, 0.14, 0.05],
+  winter: [0.28, 0.12, 0.03, 0.48, 0.07, 0.02],
 };
 
 // Twelve tools. `short` is the bottom-bar label; keys run 1-9, 0, Z, X.
@@ -92,9 +96,10 @@ export const PESTS = {
 };
 export const PEST_IDS = ['aphid', 'mite', 'snail', 'mole', 'crow', 'blight'];
 
-// Sixteen season quests — four per season — tracked on the quest board.
+// Twenty season quests — five per season — tracked on the quest board.
 // kind: harvest (crops list) | breed (hybrid discovered) | orders |
-// earn (coins earned in the season) | stars (3-star harvests in season).
+// earn (coins earned in the season) | stars (3-star harvests in season) |
+// preserve (jars made in the season) | fair (fairs entered in the season).
 export const QUESTS = [
   { id: 'sq1', season: 'spring', kind: 'harvest', crops: ['pippea'], target: 3, reward: 40, rep: 2, text: 'Harvest 3 Pippea' },
   { id: 'sq2', season: 'spring', kind: 'breed', hybrid: 'sunpea', target: 1, reward: 60, rep: 2, text: 'Breed Sunpea' },
@@ -112,7 +117,55 @@ export const QUESTS = [
   { id: 'sq14', season: 'summer', kind: 'orders', target: 3, reward: 60, rep: 2, text: 'Deliver 3 market orders' },
   { id: 'sq15', season: 'autumn', kind: 'breed', hybrid: 'emberroot', target: 1, reward: 80, rep: 2, text: 'Breed Emberroot' },
   { id: 'sq16', season: 'winter', kind: 'harvest', crops: ['nightberry', 'nightmint'], target: 2, reward: 70, rep: 2, text: 'Harvest 2 night crops' },
+  { id: 'sq17', season: 'spring', kind: 'harvest', crops: ['cloudkale'], target: 2, reward: 50, rep: 2, text: 'Harvest 2 Cloudkale' },
+  { id: 'sq18', season: 'summer', kind: 'fair', target: 2, reward: 70, rep: 2, text: 'Enter 2 village fairs' },
+  { id: 'sq19', season: 'autumn', kind: 'preserve', target: 3, reward: 80, rep: 2, text: 'Jar 3 preserves' },
+  { id: 'sq20', season: 'winter', kind: 'preserve', target: 2, reward: 70, rep: 2, text: 'Jar 2 preserves' },
 ];
+
+// Twelve preserves: jar two basket crops of one kind into a shelf jar
+// worth 25% more than selling them raw, plus festival points. The shelf
+// tracks which of the twelve kinds have ever been made.
+export const PRESERVES = [
+  { crop: 'pippea', name: 'Pippea Pickle' },
+  { crop: 'sunberry', name: 'Sunberry Jam' },
+  { crop: 'emberpepper', name: 'Ember Relish' },
+  { crop: 'starroot', name: 'Starroot Preserve' },
+  { crop: 'honeygourd', name: 'Honeygourd Butter' },
+  { crop: 'frostmint', name: 'Frostmint Jelly' },
+  { crop: 'dewmelon', name: 'Dewmelon Jam' },
+  { crop: 'nightberry', name: 'Nightberry Jam' },
+  { crop: 'cloudkale', name: 'Kale Kraut' },
+  { crop: 'goldcorn', name: 'Goldcorn Relish' },
+  { crop: 'sunpea', name: 'Sunpea Pickle' },
+  { crop: 'stargourd', name: 'Stargourd Jam' },
+];
+export const PRESERVE_CROPS = PRESERVES.map((p) => p.crop);
+
+// Twelve village fairs across the 28-day year (starred on the calendar).
+// At dusk on a fair day the hollow judges your best crop — the finest
+// basket item, else the ripest bed — and pays coins, reputation and
+// festival points; a 2-star or better entry wins a ribbon.
+export const FAIRS = [
+  { day: 3, name: 'Sprout Fair' },
+  { day: 5, name: 'Blossom Fair' },
+  { day: 8, name: 'Berry Fair' },
+  { day: 10, name: 'Sun Fair' },
+  { day: 12, name: 'Midsummer Fair' },
+  { day: 15, name: 'Pollen Fair' },
+  { day: 17, name: 'Harvest Fair' },
+  { day: 19, name: 'Orchard Fair' },
+  { day: 21, name: 'Ember Fair' },
+  { day: 24, name: 'Frost Fair' },
+  { day: 26, name: 'Lantern Fair' },
+  { day: 28, name: 'Grand Festival Fair' },
+];
+export function fairOfDay(day) {
+  return FAIRS.find((f) => f.day === day) || null;
+}
+export function nextFair(day) {
+  return FAIRS.find((f) => f.day >= day) || null;
+}
 
 // Hollow events: a twist rolled each morning alongside the weather.
 export const EVENTS = {
@@ -141,6 +194,17 @@ export const TUNING = {
   moistureDecay: 0.009, // per second at 1x weather
   droughtDecayMul: 2.1,
   rainMoisturePerSec: 0.02,
+  stormMoisturePerSec: 0.042, // storms soak beds twice as fast as rain
+  stormDecayMul: 0.2,
+  heatDecayMul: 1.7, // heatwaves dry soil fast…
+  heatSummerMul: 1.2, // …but push summer crops 20% faster
+  preserveValueMul: 1.25, // a jar pays 25% over the two raw crops
+  preserveFestival: 15, // festival points per jar made
+  preserveKindFestival: 30, // festival points per distinct preserve kind
+  fairFestivalPerStar: 35, // festival points per star of the judged crop
+  fairGoldBonus: 40, // extra festival points for a 3-star fair entry
+  rotationMul: 1.15, // beds remember: a new crop after a different one
+  tiredMul: 0.9, // …and sulk when the same crop follows itself
   dryThreshold: 0.15, // below this a crop wilts and stops growing
   seasonFavouredMul: 1.6,
   seasonOffMul: 0.55,

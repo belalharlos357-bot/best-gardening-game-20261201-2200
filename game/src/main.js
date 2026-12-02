@@ -105,6 +105,8 @@ function handleClick(click, intent) {
         intent.sell = true;
       } else if (b.id === 'deliver') {
         intent.deliver = true;
+      } else if (b.id === 'jar') {
+        intent.jar = true;
       } else if (b.id.startsWith('upgrade:')) {
         intent.buyUpgrade = b.upgrade;
       } else if (b.id.startsWith('tool:')) {
@@ -312,6 +314,7 @@ function frame(now) {
   if (inp.sleep) intent.sleep = true;
   if (inp.sell) intent.sell = true;
   if (inp.deliver) intent.deliver = true;
+  if (inp.jar) intent.jar = true;
 
   accumulator += dt;
   let guard = 0;
@@ -321,6 +324,7 @@ function frame(now) {
     intent.sleep = false;
     intent.sell = false;
     intent.deliver = false;
+    intent.jar = false;
     intent.buySeed = null;
     intent.buyUpgrade = null;
     accumulator -= STEP;

@@ -52,6 +52,7 @@ export function createInput(canvas) {
         sleep: pressed.has('enter'),
         sell: pressed.has('e'),
         deliver: pressed.has('f'),
+        jar: pressed.has('j'),
         help: pressed.has('h'),
         pause: pressed.has('p') || pressed.has('escape'),
         mute: pressed.has('m'),

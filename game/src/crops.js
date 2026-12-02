@@ -1,5 +1,5 @@
-// The crop catalogue: eight base crops and the eight hybrids bees can
-// breed by cross-pollinating two different blooming neighbours — sixteen
+// The crop catalogue: ten base crops and the ten hybrids bees can
+// breed by cross-pollinating two different blooming neighbours — twenty
 // crops in all. Every crop has five visible growth stages (seed, sprout,
 // bud, bloom, ripe) drawn from its shape and colour family. The bud stage
 // is the planning window: it tells the gardener a bloom — and a possible
@@ -54,6 +54,18 @@ export const CROPS = {
     leaf: '#4a5d8a', fruit: '#7a6fe0', fruitDark: '#4a3fa0', flower: '#e8e4ff',
     blurb: 'Indigo berries that ripen by moonlight.',
   },
+  cloudkale: {
+    id: 'cloudkale', name: 'Cloudkale', season: 'spring', growSeconds: 72,
+    seedCost: 7, sell: 16, shape: 'mint',
+    leaf: '#3e7d5a', fruit: '#a8d8b8', fruitDark: '#2f6e4a', flower: '#eafff0',
+    blurb: 'Frilly spring kale that loves a rainy morning.',
+  },
+  goldcorn: {
+    id: 'goldcorn', name: 'Goldcorn', season: 'summer', growSeconds: 100,
+    seedCost: 11, sell: 23, shape: 'peppers',
+    leaf: '#5a9e3f', fruit: '#f7c948', fruitDark: '#c9920e', flower: '#fff7cc',
+    blurb: 'Tall summer corn with ears like ingots.',
+  },
 
   // Hybrids: bred, never bought. Seed comes from harvesting a crossed crop.
   sunpea: {
@@ -104,9 +116,21 @@ export const CROPS = {
     leaf: '#5a7db8', fruit: '#b8c8ff', fruitDark: '#5a6fc9', flower: '#eef2ff',
     blurb: 'Moonlit mint with a berry heart.',
   },
+  kalpea: {
+    id: 'kalpea', name: 'Kalpea', season: 'spring', growSeconds: 62, hybrid: true,
+    parents: ['pippea', 'cloudkale'], seedCost: 0, sell: 36, shape: 'pods',
+    leaf: '#4da86e', fruit: '#c8f0a8', fruitDark: '#3f8a4d', flower: '#f2ffea',
+    blurb: 'Frilly kale leaves on a pippea vine.',
+  },
+  goldgourd: {
+    id: 'goldgourd', name: 'Goldgourd', season: 'autumn', growSeconds: 122, hybrid: true,
+    parents: ['goldcorn', 'honeygourd'], seedCost: 0, sell: 66, shape: 'gourds',
+    leaf: '#7da83f', fruit: '#ffd23e', fruitDark: '#c9920e', flower: '#fffbe0',
+    blurb: 'A gourd ribbed like an ear of goldcorn.',
+  },
 };
 
-export const BASE_CROP_IDS = ['pippea', 'sunberry', 'emberpepper', 'starroot', 'honeygourd', 'frostmint', 'dewmelon', 'nightberry'];
+export const BASE_CROP_IDS = ['pippea', 'sunberry', 'emberpepper', 'starroot', 'honeygourd', 'frostmint', 'dewmelon', 'nightberry', 'cloudkale', 'goldcorn'];
 export const HYBRID_IDS = Object.values(CROPS).filter((c) => c.hybrid).map((c) => c.id);
 
 // The hybrid two base crops breed, or null when the pair has no cross.

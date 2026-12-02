@@ -21,7 +21,17 @@ function plant(world, i, crop, growth, moisture = 0.8, opts = {}) {
   bed.saltUntil = opts.salt ? world.day + 1 : 0;
   bed.mulchUntil = opts.mulch ? world.day + 2 : 0;
   bed.lampUntil = opts.lamp ? world.day + 2 : 0;
+  bed.lastCrop = opts.lastCrop || null;
+  bed.rotBonus = !!opts.rot;
+  bed.tired = !!opts.tired;
   return bed;
+}
+
+// Stage the preserve shelf: the named kinds jarred, `jars` made in all.
+function setPreserves(world, kinds, jars) {
+  world.preservesKinds = {};
+  for (const k of kinds) world.preservesKinds[k] = true;
+  world.stats.preservesMade = jars;
 }
 
 // Stage the 24-order book: the first `doneCount` orders delivered, the
@@ -47,70 +57,77 @@ function settle(world, seconds = 0.6) {
 
 function richSummerGarden(seed) {
   const world = createWorld(seed);
-  world.day = 11; // Summer, day 4
+  world.day = 12; // Summer, day 5 — Midsummer Fair day
   world.dayTime = 55;
-  world.weather = 'sun';
-  world.forecast = 'rain';
-  world.coins = 137;
-  world.rep = 6;
+  world.weather = 'rain';
+  world.forecast = 'storm';
+  world.forecast2 = 'heat';
+  world.coins = 164;
+  world.rep = 9;
   world.stamina = 17;
   // No scarecrow yet: the net on bed 0 is this garden's crow defence,
   // which is why a crow can be perched on bed 4.
   world.upgrades = { bigcan: true, hive: true };
   spawnBees(world);
   world.canCharges = 9;
-  world.seeds = { pippea: 3, sunberry: 5, emberpepper: 2, starroot: 1, honeygourd: 0, frostmint: 2, dewmelon: 2, nightberry: 1, sunpea: 2, emberberry: 1, dewpea: 1 };
-  world.basket = { sunberry: [3, 2], pippea: [3] };
-  world.discovered = { sunpea: true, emberberry: true, dewpea: true };
-  setBook(world, 7, [
+  world.seeds = { pippea: 3, sunberry: 5, emberpepper: 2, starroot: 1, honeygourd: 0, frostmint: 2, dewmelon: 2, nightberry: 1, cloudkale: 3, goldcorn: 2, sunpea: 2, emberberry: 1, dewpea: 1, kalpea: 2 };
+  world.basket = { sunberry: [3, 2], pippea: [3], goldcorn: [2] };
+  world.discovered = { sunpea: true, emberberry: true, dewpea: true, kalpea: true };
+  setBook(world, 9, [
     { crop: 'emberpepper', qty: 3, reward: 98, rep: 2, name: 'Mabel' },
     { crop: 'sunberry', qty: 2, reward: 46, rep: 2, name: 'Priya' },
     { crop: 'pippea', qty: 4, reward: 56, rep: 2, name: 'June' },
-    { crop: 'dewmelon', qty: 2, reward: 74, rep: 2, name: 'Felix' },
+    { crop: 'goldcorn', qty: 2, reward: 82, rep: 2, name: 'Felix' },
   ]);
   world.event = 'pollen';
   setQuest(world, 'sq1', 3, true);
   setQuest(world, 'sq2', 1, true);
   setQuest(world, 'sq3', 2, true);
   setQuest(world, 'sq13', 2, true);
+  setQuest(world, 'sq17', 2, true);
   setQuest(world, 'sq4', 3, false);
   setQuest(world, 'sq5', 1, true);
-  setQuest(world, 'sq6', 180, false);
+  setQuest(world, 'sq6', 210, false);
   setQuest(world, 'sq14', 2, false);
-  world.contract = { hybrid: 'emberberry', parents: ['sunberry', 'emberpepper'], reward: 62, rep: 2, done: false, day: 11 };
-  world.stats = { earned: 214, harvested: 19, ordersDone: 7, crosses: 4, contracts: 1, pestsShooed: 5, questsDone: 5, eventsSeen: 2, pestsHandled: { aphid: 5, mite: 2, snail: 1, mole: 1, crow: 1, blight: 2 } };
+  setQuest(world, 'sq18', 1, false);
+  world.contract = { hybrid: 'emberberry', parents: ['sunberry', 'emberpepper'], reward: 62, rep: 2, done: false, day: 12 };
+  world.stats = { earned: 486, harvested: 31, ordersDone: 9, crosses: 5, contracts: 2, pestsShooed: 5, questsDone: 6, eventsSeen: 3, pestsHandled: { aphid: 5, mite: 2, snail: 1, mole: 1, crow: 1, blight: 2 }, preservesMade: 14, fairsEntered: 4, ribbons: 3, fairPoints: 520, rotations: 23 };
+  setPreserves(world, ['pippea', 'sunberry', 'dewmelon', 'cloudkale', 'emberpepper', 'sunpea', 'goldcorn'], 14);
+  world.journal = ['Bed 3 · Pippea ★★★ → next crop +15%', 'Bed 7 · Sunberry ★★ → next crop +15%', 'Bed 12 · Dewmelon ★★★ → next crop +15%'];
   world.log = ['Bees crossed Sunberry × Emberpepper → Emberberry!', 'Harvested Sunberry (★★★). +1 Emberberry seed!'];
 
   // Row 0: ripe + blooming summer crops with a live contract cross in
-  // progress; bed 0 is netted against crows, bed 5 wears a salt ring.
+  // progress; bed 0 is netted against crows, bed 5 wears a salt ring,
+  // mulch and a rotation tag on rested soil.
   plant(world, 0, 'sunberry', 1, 0.85, { crossedWith: 'emberberry', netted: true });
   plant(world, 1, 'emberpepper', 0.78, 0.8);
   plant(world, 2, 'sunberry', 0.72, 0.75);
-  plant(world, 3, 'emberpepper', 0.5, 0.7);
+  plant(world, 3, 'emberpepper', 0.5, 0.7, { lastCrop: 'pippea', rot: true });
   plant(world, 4, 'pippea', 1, 0.6);
-  plant(world, 5, 'sunberry', 0.3, 0.9, { composted: true, salt: true, mulch: true });
+  plant(world, 5, 'goldcorn', 0.3, 0.9, { salt: true, mulch: true, lastCrop: 'sunberry', rot: true });
   // Row 1: all five growth stages, plus a mole in the seed bed, an
   // aphid beetle on the ripe Sunberry and a snail on the sprout.
   plant(world, 6, 'pippea', 0.08, 0.85, { pest: 'mole' });
-  plant(world, 7, 'sunberry', 0.45, 0.8);
+  plant(world, 7, 'cloudkale', 0.45, 0.8, { lastCrop: 'dewmelon', rot: true });
   plant(world, 8, 'emberpepper', 0.8, 0.85);
   plant(world, 9, 'sunberry', 1, 0.7, { pest: 'aphid' });
   plant(world, 10, 'emberberry', 0.85, 0.85, { composted: true });
   plant(world, 11, 'pippea', 0.28, 0.35, { pest: 'snail' });
-  // Row 2: autumn bets planted early, thrip mites on the Sunpea, and
-  // the bed being watered.
+  // Row 2: autumn bets planted early (one on tired soil), thrip mites
+  // on the Sunpea, and the bed being watered.
   plant(world, 12, 'starroot', 0.5, 0.8, { lamp: true });
-  plant(world, 13, 'honeygourd', 0.3, 0.75);
+  plant(world, 13, 'honeygourd', 0.3, 0.75, { lastCrop: 'honeygourd', tired: true });
   plant(world, 14, 'sunberry', 0.9, 0.3);
   plant(world, 15, 'emberpepper', 0.55, 0.85, { pest: 'blight' });
   plant(world, 16, 'sunpea', 0.8, 0.8, { pest: 'mite' });
   world.beds[17].state = 'tilled';
   world.beds[17].moisture = 0.5;
-  // Row 3: mixed late beds.
-  plant(world, 18, 'frostmint', 0.35, 0.7);
+  world.beds[17].lastCrop = 'pippea';
+  // Row 3: mixed late beds; bed 20 is ripe at three stars — fair-ready.
+  plant(world, 18, 'frostmint', 0.35, 0.7, { lastCrop: 'sunberry', rot: true });
   plant(world, 19, 'nightberry', 0.12, 0.85);
   plant(world, 20, 'emberpepper', 1, 0.65);
-  plant(world, 21, 'dewmelon', 0.55, 0.8);
+  plant(world, 21, 'kalpea', 0.55, 0.8, { lastCrop: 'cloudkale', rot: true });
   world.beds[22].state = 'tilled';
   world.beds[22].moisture = 0.45;
   // bed 23 stays grass.
@@ -138,8 +155,8 @@ function richSummerGarden(seed) {
   bee2.ty = 280;
   world.bees[2].x = 180;
   world.bees[2].y = 540;
-  world.bees[3].x = 800;
-  world.bees[3].y = 205;
+  world.bees[3].x = 858;
+  world.bees[3].y = 300;
 
   // Gardener caught mid-water on bed 14 (thirsty Sunberry), standing
   // left of the bed so the big can and its spray arc land on the crop
@@ -167,32 +184,38 @@ export function buildShot(name, seed) {
     return { world: richSummerGarden(seed), screen: 'play' };
   }
   if (name === 'title') {
-    return { world: richSummerGarden(seed), screen: 'title' };
+    const world = richSummerGarden(seed);
+    // No watering spray under the title card — keep the banner clean.
+    world.beds[14].waterFx = 0;
+    world.gardener.actionTimer = 0;
+    return { world, screen: 'title' };
   }
   if (name === 'help') {
     return { world: richSummerGarden(seed), screen: 'help' };
   }
   if (name === 'breeding') {
-    // Autumn: a different season, a different cross — Starroot × Honeygourd
-    // becoming Stargourd, today's contract at 85%, ledger at 5 of 8.
+    // Autumn: a different season, a different cross — Goldcorn × Honeygourd
+    // becoming Goldgourd, today's contract at 85%, ledger at 6 of 10,
+    // Harvest Fair judging at dusk.
     const world = createWorld(seed);
-    world.day = 18; // Autumn, day 4
+    world.day = 17; // Autumn, day 3 — Harvest Fair day
     world.dayTime = 60;
     world.weather = 'sun';
-    world.forecast = 'frost';
-    world.coins = 286;
-    world.rep = 11;
+    world.forecast = 'storm';
+    world.forecast2 = 'frost';
+    world.coins = 342;
+    world.rep = 15;
     world.stamina = 15;
     world.upgrades = { bigcan: true, hive: true, scarecrow: true, compostbin: true };
     spawnBees(world);
     world.canCharges = 10;
-    world.seeds = { pippea: 1, sunberry: 2, emberpepper: 1, starroot: 3, honeygourd: 2, frostmint: 2, dewmelon: 1, nightberry: 2, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, dewpea: 1 };
-    world.basket = { starroot: [3, 2], honeygourd: [3] };
-    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, dewpea: true };
-    setBook(world, 13, [
+    world.seeds = { pippea: 1, sunberry: 2, emberpepper: 1, starroot: 3, honeygourd: 2, frostmint: 2, dewmelon: 1, nightberry: 2, cloudkale: 2, goldcorn: 3, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, dewpea: 1, kalpea: 1 };
+    world.basket = { starroot: [3, 2], honeygourd: [3], goldcorn: [3, 2] };
+    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, dewpea: true, kalpea: true };
+    setBook(world, 15, [
       { crop: 'starroot', qty: 4, reward: 186, rep: 2, name: 'Felix' },
       { crop: 'honeygourd', qty: 2, reward: 142, rep: 2, name: 'Ana' },
-      { crop: 'emberpepper', qty: 3, reward: 98, rep: 2, name: 'Old Tom' },
+      { crop: 'goldcorn', qty: 3, reward: 120, rep: 2, name: 'Old Tom' },
       { crop: 'nightberry', qty: 3, reward: 118, rep: 2, name: 'June' },
     ]);
     world.event = 'market';
@@ -200,21 +223,26 @@ export function buildShot(name, seed) {
     setQuest(world, 'sq2', 1, true);
     setQuest(world, 'sq3', 2, true);
     setQuest(world, 'sq13', 2, true);
+    setQuest(world, 'sq17', 2, true);
     setQuest(world, 'sq4', 4, true);
     setQuest(world, 'sq5', 1, true);
     setQuest(world, 'sq6', 350, true);
     setQuest(world, 'sq14', 3, true);
+    setQuest(world, 'sq18', 2, true);
     setQuest(world, 'sq7', 2, false);
     setQuest(world, 'sq9', 4, false);
     setQuest(world, 'sq15', 1, true);
-    world.contract = { hybrid: 'stargourd', parents: ['starroot', 'honeygourd'], reward: 102, rep: 2, done: false, day: 18 };
-    world.stats = { earned: 1180, harvested: 46, ordersDone: 13, crosses: 7, contracts: 3, pestsShooed: 9, questsDone: 9, eventsSeen: 5, pestsHandled: { aphid: 9, mite: 4, snail: 3, mole: 2, crow: 3, blight: 3 } };
-    world.log = ['Bees crossed Emberpepper × Starroot → Emberroot!', 'Cross Contract complete: Mintpea +57 coins!'];
+    setQuest(world, 'sq19', 2, false);
+    world.contract = { hybrid: 'goldgourd', parents: ['goldcorn', 'honeygourd'], reward: 96, rep: 2, done: false, day: 17 };
+    world.stats = { earned: 1680, harvested: 64, ordersDone: 15, crosses: 9, contracts: 4, pestsShooed: 9, questsDone: 11, eventsSeen: 6, pestsHandled: { aphid: 9, mite: 4, snail: 3, mole: 2, crow: 3, blight: 3 }, preservesMade: 26, fairsEntered: 6, ribbons: 5, fairPoints: 780, rotations: 88 };
+    setPreserves(world, ['pippea', 'sunberry', 'dewmelon', 'cloudkale', 'emberpepper', 'sunpea', 'goldcorn', 'starroot', 'honeygourd'], 26);
+    world.journal = ['Bed 5 · Goldcorn ★★★ → next crop +15%', 'Bed 14 · Starroot ★★ → next crop +15%', 'Bed 20 · Honeygourd ★★★ → next crop +15%'];
+    world.log = ['Bees crossed Pippea × Cloudkale → Kalpea!', 'Cross Contract complete: Mintpea +57 coins!'];
     const autumn = [
       ['starroot', 1], ['honeygourd', 0.85], ['emberroot', 0.75], ['starroot', 0.5], ['honeygourd', 0.3], ['frostmint', 0.45],
-      ['emberpepper', 0.55], ['starroot', 0.3], ['starroot', 0.8], ['honeygourd', 0.75], ['emberberry', 0.65], ['pippea', 0.5],
+      ['emberpepper', 0.55], ['starroot', 0.3], ['goldcorn', 0.8], ['honeygourd', 0.75], ['emberberry', 0.65], ['pippea', 0.5],
       ['honeygourd', 1], ['starroot', 0.65], ['frostmint', 0.7], ['emberroot', 0.45], ['sunberry', 0.3], ['starroot', 0.12],
-      ['mintpea', 0.8], ['honeygourd', 0.55], ['starroot', 0.9], ['emberpepper', 0.28], ['frostmint', 0.5], ['honeygourd', 0.08],
+      ['mintpea', 0.8], ['goldcorn', 0.55], ['kalpea', 0.9], ['emberpepper', 0.28], ['cloudkale', 0.5], ['honeygourd', 0.08],
     ];
     autumn.forEach(([crop, growth], i) => plant(world, i, crop, growth, 0.8, {
       composted: i % 4 === 0,
@@ -223,12 +251,14 @@ export function buildShot(name, seed) {
       salt: i === 12,
       mulch: i === 1,
       lamp: i === 5,
+      lastCrop: i === 8 ? 'sunberry' : i === 19 ? 'starroot' : i === 20 ? 'pippea' : null,
+      rot: i === 8 || i === 19 || i === 20,
     }));
     world.beds[2].crossedWith = 'emberroot';
     settle(world, 0.4);
-    // Contract cross at 85%: Starroot (bed 8) × Honeygourd (bed 9).
+    // Contract cross at 85%: Goldcorn (bed 8) × Honeygourd (bed 9).
     const bee = world.bees[0];
-    bee.pair = [8, 9, 'stargourd'];
+    bee.pair = [8, 9, 'goldgourd'];
     bee.progress = 2.55; // of 3s with the hive
     bee.leg = 1;
     const c9 = bedCenter(9);
@@ -249,7 +279,7 @@ export function buildShot(name, seed) {
     // Gardener watering the Honeygourd contract parent (bed 9) so its
     // bloom window stays open while the bee finishes the cross.
     world.gardener.x = c9.x - 76;
-    world.gardener.y = c9.y + 62;
+    world.gardener.y = c9.y + 78;
     world.gardener.tool = 'can';
     world.gardener.seed = 'emberroot';
     world.gardener.facing = 1;
@@ -264,14 +294,15 @@ export function buildShot(name, seed) {
     world.dayTime = 70;
     world.weather = 'sun';
     world.forecast = 'frost';
-    world.coins = 388;
-    world.rep = 18;
+    world.forecast2 = 'storm';
+    world.coins = 512;
+    world.rep = 26;
     world.upgrades = { bigcan: true, hive: true, scarecrow: true, compostbin: true, sprinkler: true, greenhouse: true };
     spawnBees(world);
     world.canCharges = 12;
-    world.seeds = { pippea: 2, sunberry: 3, emberpepper: 1, starroot: 2, honeygourd: 1, frostmint: 4, dewmelon: 2, nightberry: 2, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, stargourd: 1, frostgourd: 1, dewpea: 1, nightmint: 1 };
+    world.seeds = { pippea: 2, sunberry: 3, emberpepper: 1, starroot: 2, honeygourd: 1, frostmint: 4, dewmelon: 2, nightberry: 2, cloudkale: 2, goldcorn: 2, sunpea: 1, emberberry: 2, mintpea: 1, emberroot: 1, stargourd: 1, frostgourd: 1, dewpea: 1, nightmint: 1, kalpea: 1, goldgourd: 1 };
     world.basket = { honeygourd: [3, 3], starroot: [3], stargourd: [3] };
-    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, stargourd: true, frostgourd: true, dewpea: true, nightmint: true };
+    world.discovered = { sunpea: true, emberberry: true, mintpea: true, emberroot: true, stargourd: true, frostgourd: true, dewpea: true, nightmint: true, kalpea: true, goldgourd: true };
     setBook(world, 24, []);
     world.orders = [
       { crop: 'honeygourd', qty: 2, reward: 142, rep: 2, name: 'Ana' },
@@ -280,16 +311,22 @@ export function buildShot(name, seed) {
       { crop: 'nightmint', qty: 2, reward: 158, rep: 2, name: 'Priya' },
     ];
     for (const q of world.quests) {
-      if (q.id === 'sq16') { q.progress = 1; q.done = false; } else { q.progress = q.target; q.done = true; }
+      if (q.id === 'sq20') { q.progress = 1; q.done = false; } else { q.progress = q.target; q.done = true; }
     }
-    world.stats = { earned: 3400, harvested: 110, ordersDone: 24, crosses: 16, contracts: 9, pestsShooed: 14, questsDone: 15, eventsSeen: 9, bookBonusPaid: true, pestsHandled: { aphid: 14, mite: 8, snail: 6, mole: 4, crow: 7, blight: 5 } };
+    world.stats = { earned: 4300, harvested: 150, ordersDone: 24, crosses: 22, contracts: 11, pestsShooed: 14, questsDone: 19, eventsSeen: 11, bookBonusPaid: true, pestsHandled: { aphid: 14, mite: 8, snail: 6, mole: 4, crow: 7, blight: 5 }, preservesMade: 38, fairsEntered: 11, ribbons: 11, fairPoints: 1560, rotations: 160 };
+    setPreserves(world, ['pippea', 'sunberry', 'emberpepper', 'starroot', 'honeygourd', 'frostmint', 'dewmelon', 'nightberry', 'cloudkale', 'goldcorn', 'sunpea', 'stargourd'], 38);
+    world.journal = ['Bed 9 · Goldgourd ★★★ → next crop +15%', 'Bed 15 · Frostmint ★★★ → next crop +15%', 'Bed 21 · Kalpea ★★ → next crop +15%'];
     const autumnBeds = [
       ['honeygourd', 1], ['starroot', 1], ['stargourd', 0.9], ['emberroot', 0.8], ['starroot', 0.65], ['honeygourd', 0.7],
-      ['nightberry', 0.6], ['emberpepper', 0.85], ['starroot', 1], ['honeygourd', 0.5], ['mintpea', 0.75], ['sunberry', 0.4],
-      ['starroot', 0.3], ['stargourd', 1], ['emberroot', 0.55], ['frostmint', 0.9], ['honeygourd', 0.85], ['starroot', 0.45],
-      ['dewpea', 0.5], ['nightmint', 0.35], ['emberroot', 1], ['starroot', 0.7], ['mintpea', 0.6], ['honeygourd', 0.3],
+      ['nightberry', 0.6], ['emberpepper', 0.85], ['goldgourd', 1], ['honeygourd', 0.5], ['mintpea', 0.75], ['sunberry', 0.4],
+      ['starroot', 0.3], ['stargourd', 1], ['emberroot', 0.55], ['frostmint', 0.9], ['goldcorn', 0.85], ['starroot', 0.45],
+      ['dewpea', 0.5], ['nightmint', 0.35], ['kalpea', 1], ['starroot', 0.7], ['cloudkale', 0.6], ['honeygourd', 0.3],
     ];
-    autumnBeds.forEach(([crop, growth], i) => plant(world, i, crop, growth, 0.8, { composted: i % 3 === 0 }));
+    autumnBeds.forEach(([crop, growth], i) => plant(world, i, crop, growth, 0.8, {
+      composted: i % 3 === 0,
+      lastCrop: i === 8 ? 'honeygourd' : i === 20 ? 'pippea' : null,
+      rot: i === 8 || i === 20,
+    }));
     settle(world, 0.4);
     const c = bedCenter(9);
     world.gardener.x = c.x;

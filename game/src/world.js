@@ -5,7 +5,8 @@
 
 import {
   COLS, ROWS, TUNING, SEASONS, DAYS_PER_SEASON, YEAR_DAYS,
-  WEATHER_ODDS, UPGRADES, PESTS, QUESTS, EVENTS, bedCenter, WELL,
+  WEATHER_ODDS, UPGRADES, PESTS, QUESTS, EVENTS, PRESERVES, PRESERVE_CROPS,
+  fairOfDay, bedCenter, WELL,
 } from './config.js';
 import { CROPS, BASE_CROP_IDS, HYBRID_IDS, hybridFor, stageOf, BLOOM_STAGE, RIPE_STAGE } from './crops.js';
 import { makeRng, clamp, dist } from './random.js';
@@ -45,12 +46,15 @@ function freshBed() {
     lampUntil: 0, // last day a lamp lights this bed (winter light + frost guard)
     synergy: false,
     wilted: false,
+    lastCrop: null, // bed journal: the crop this bed grew last
+    rotBonus: false, // a different crop follows lastCrop: +15% growth
+    tired: false, // the same crop follows itself: -10% growth
     waterFx: 0, // seconds of watering animation left (render hint)
   };
 }
 
 function rollWeather(rng, seasonId) {
-  return rng.weighted(['sun', 'rain', 'drought', 'frost'], WEATHER_ODDS[seasonId]);
+  return rng.weighted(['sun', 'rain', 'drought', 'frost', 'storm', 'heat'], WEATHER_ODDS[seasonId]);
 }
 
 function makeOrder(rng, day) {
@@ -257,6 +261,7 @@ export function createWorld(seed) {
     dayTime: 0,
     weather: 'sun',
     forecast: 'sun',
+    forecast2: 'sun', // the 3-day forecast strip: today, tomorrow, day+2
     coins: TUNING.startCoins,
     rep: 0,
     stamina: TUNING.staminaPerDay,
@@ -267,8 +272,10 @@ export function createWorld(seed) {
       tool: 'can', seed: 'pippea', facing: 1, walkPhase: 0, moving: false,
       actionTimer: 0, actionBed: null,
     },
-    seeds: { pippea: 4, sunberry: 2, emberpepper: 0, starroot: 0, honeygourd: 0, frostmint: 1, dewmelon: 1, nightberry: 0 },
+    seeds: { pippea: 4, sunberry: 2, emberpepper: 0, starroot: 0, honeygourd: 0, frostmint: 1, dewmelon: 1, nightberry: 0, cloudkale: 1, goldcorn: 0 },
     basket: {}, // cropId -> [stars, ...]
+    preservesKinds: {}, // cropId -> true once that preserve kind is jarred
+    journal: [], // bed journal: latest bed-memory lines, newest last
     orderBook: makeOrderBook(rng),
     orders: [],
     quests: freshQuests(),
@@ -282,12 +289,14 @@ export function createWorld(seed) {
     stats: {
       earned: 0, harvested: 0, ordersDone: 0, crosses: 0, contracts: 0, pestsShooed: 0,
       questsDone: 0, eventsSeen: 0, pestsHandled: { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0, blight: 0 },
+      preservesMade: 0, fairsEntered: 0, ribbons: 0, fairPoints: 0, rotations: 0,
     },
     festival: null,
     events: [],
   };
   world.orders = world.orderBook.slice(0, MARKET_BOARD_SIZE);
   world.forecast = rollWeather(rng, 'spring');
+  world.forecast2 = rollWeather(rng, 'spring');
   spawnBees(world);
   return world;
 }
@@ -359,6 +368,11 @@ export function applyTool(world, bedIdx, tool) {
     world.seeds[seedId] -= 1;
     bed.state = 'planted';
     bed.crop = seedId;
+    // The bed journal at work: a crop that differs from the bed's last
+    // crop grows 15% faster on rested soil; the same crop again sulks.
+    bed.rotBonus = !!bed.lastCrop && bed.lastCrop !== seedId;
+    bed.tired = !!bed.lastCrop && bed.lastCrop === seedId;
+    if (bed.rotBonus) world.stats.rotations += 1;
     bed.growth = 0.01;
     bed.care = 0;
     bed.age = 0;
@@ -493,6 +507,12 @@ export function applyTool(world, bedIdx, tool) {
   return '';
 }
 
+// Live star rating a bed would harvest at right now — the fair judges
+// (and the PRIZE pill) read the same number the harvest will pay.
+export function prizeStars(bed) {
+  return starsFor(bed);
+}
+
 function starsFor(bed) {
   const ratio = bed.age > 0 ? bed.care / bed.age : 0;
   let score = ratio + (bed.composted ? 0.15 : 0) + (bed.crossedWith ? 0.2 : 0);
@@ -531,6 +551,13 @@ function harvestBed(world, bedIdx) {
     }
   }
   emit(world, { kind: 'harvest', bed: bedIdx, crop: cropId, stars });
+  // Bed journal: the bed remembers what it grew, and the journal notes
+  // the rotation the next sowing can cash in.
+  bed.lastCrop = cropId;
+  bed.rotBonus = false;
+  bed.tired = false;
+  world.journal.push('Bed ' + (bedIdx + 1) + ' · ' + CROPS[cropId].name + ' ' + '★'.repeat(stars) + ' → next crop +15%');
+  if (world.journal.length > 4) world.journal.shift();
   bed.state = 'tilled';
   bed.crop = null;
   bed.growth = 0;
@@ -571,6 +598,102 @@ export function sellBasket(world) {
   world.basket = {};
   emit(world, { kind: 'coin', amount: value });
   return 'Sold the harvest for ' + value + ' coins.';
+}
+
+// --- preserves ---------------------------------------------------------------
+// Jar two basket crops of one kind into a preserve worth 25% more than
+// the raw pair, plus festival points. Twelve kinds fill the shelf; the
+// first jar of a kind also earns reputation.
+
+export function preserveCandidate(world) {
+  let best = null;
+  for (const cropId of PRESERVE_CROPS) {
+    const list = world.basket[cropId] || [];
+    if (list.length < 2) continue;
+    const sorted = [...list].sort((a, b) => a - b);
+    const raw = CROPS[cropId].sell * (TUNING.starMul[sorted[0] - 1] + TUNING.starMul[sorted[1] - 1]);
+    const value = Math.round(raw * TUNING.preserveValueMul);
+    if (!best || value > best.value) best = { crop: cropId, value };
+  }
+  return best;
+}
+
+export function preservesKindsCount(world) {
+  return PRESERVE_CROPS.filter((id) => world.preservesKinds && world.preservesKinds[id]).length;
+}
+
+export function jarPreserve(world) {
+  const cand = preserveCandidate(world);
+  if (!cand) return 'Preserves need 2 basket crops of one kind — harvest more first.';
+  const list = world.basket[cand.crop].sort((a, b) => a - b);
+  list.splice(0, 2);
+  if (list.length === 0) delete world.basket[cand.crop];
+  const kind = PRESERVES.find((p) => p.crop === cand.crop);
+  const isNewKind = !world.preservesKinds[cand.crop];
+  world.preservesKinds[cand.crop] = true;
+  world.coins += cand.value;
+  world.stats.earned += cand.value;
+  world.stats.preservesMade += 1;
+  if (isNewKind) world.rep += 1;
+  bumpQuest(world, 'earn', cand.value);
+  bumpQuest(world, 'preserve', 1);
+  emit(world, { kind: 'coin', amount: cand.value });
+  return 'Jarred ' + kind.name + ': +' + cand.value + ' coins' + (isNewKind ? ' — new shelf kind ' + preservesKindsCount(world) + '/12!' : '.');
+}
+
+// --- village fairs -------------------------------------------------------------
+// At dusk on a fair day the hollow judges the best crop: the finest
+// basket item, else the ripest bed (harvested into the fair). The entry
+// pays coins and reputation; 2 stars or better wins a ribbon.
+
+export function judgeFair(world) {
+  const fair = fairOfDay(world.day);
+  if (!fair) return null;
+  let entry = null;
+  for (const [cropId, list] of Object.entries(world.basket)) {
+    for (const stars of list) {
+      const worth = CROPS[cropId].sell * TUNING.starMul[stars - 1];
+      if (!entry || worth > entry.worth) entry = { crop: cropId, stars, worth, fromBed: -1 };
+    }
+  }
+  if (!entry) {
+    world.beds.forEach((b, i) => {
+      if (b.state === 'planted' && stageOf(b.growth) === RIPE_STAGE) {
+        const stars = starsFor(b);
+        const worth = CROPS[b.crop].sell * TUNING.starMul[stars - 1];
+        if (!entry || worth > entry.worth) entry = { crop: b.crop, stars, worth, fromBed: i };
+      }
+    });
+  }
+  if (!entry) {
+    pushLog(world, fair.name + ' — no crop entered. The hollow sighs.');
+    return { fair, entered: false };
+  }
+  if (entry.fromBed >= 0) {
+    harvestBed(world, entry.fromBed);
+    // harvestBed banked it; take it back out for the judges.
+    const list = world.basket[entry.crop];
+    list.splice(list.indexOf(entry.stars), 1);
+    if (list.length === 0) delete world.basket[entry.crop];
+  } else {
+    const list = world.basket[entry.crop];
+    list.splice(list.indexOf(entry.stars), 1);
+    if (list.length === 0) delete world.basket[entry.crop];
+  }
+  const prize = Math.round(entry.worth * 1.5) + 10;
+  const points = entry.stars * TUNING.fairFestivalPerStar + (entry.stars >= 3 ? TUNING.fairGoldBonus : 0);
+  world.coins += prize;
+  world.stats.earned += prize;
+  world.rep += 2;
+  world.stats.fairsEntered += 1;
+  world.stats.fairPoints += points;
+  if (entry.stars >= 2) world.stats.ribbons += 1;
+  bumpQuest(world, 'earn', prize);
+  bumpQuest(world, 'fair', 1);
+  emit(world, { kind: 'coin', amount: prize });
+  const ribbon = entry.stars >= 3 ? ' Gold ribbon!' : entry.stars >= 2 ? ' Ribbon won!' : '';
+  pushLog(world, fair.name + ': your ' + CROPS[entry.crop].name + ' ' + '★'.repeat(entry.stars) + ' wins +' + prize + ' coins!' + ribbon);
+  return { fair, entered: true, crop: entry.crop, stars: entry.stars, prize, points };
 }
 
 // The market-board order a delivery would fulfil: the best-paying order
@@ -661,6 +784,8 @@ export function buyUpgrade(world, upgradeId) {
 // --- day cycle -------------------------------------------------------------
 
 function endDay(world) {
+  // Fair judging happens at dusk, before the night crows.
+  judgeFair(world);
   // Crows steal one ripe, un-netted crop overnight unless a scarecrow
   // stands guard. Netted beds are safe.
   if (!world.upgrades.scarecrow) {
@@ -668,6 +793,9 @@ function endDay(world) {
     if (ripe.length && world.rng.chance(0.55)) {
       const i = world.rng.pick(ripe);
       const stolen = world.beds[i].crop;
+      world.beds[i].lastCrop = stolen;
+      world.beds[i].rotBonus = false;
+      world.beds[i].tired = false;
       world.beds[i].state = 'tilled';
       world.beds[i].crop = null;
       world.beds[i].growth = 0;
@@ -687,7 +815,10 @@ function endDay(world) {
     finishYear(world);
     return;
   }
-  world.forecast = rollWeather(world.rng, seasonOf(world).id);
+  // The 3-day forecast strip shifts: tomorrow becomes today, day+2
+  // becomes tomorrow, and a fresh day+2 rolls from its own season.
+  world.forecast = world.forecast2;
+  world.forecast2 = rollWeather(world.rng, SEASONS[seasonIndexOfDay(Math.min(world.day + 1, YEAR_DAYS))].id);
   world.event = rollEvent(world.rng);
   if (world.event !== 'none') {
     world.stats.eventsSeen += 1;
@@ -707,13 +838,16 @@ function endDay(world) {
 function finishYear(world) {
   const hybrids = Object.keys(world.discovered).length;
   const quests = questsDoneCount(world);
-  const score = world.stats.earned + world.rep * 15 + hybrids * 40 + world.stats.contracts * 60 + world.stats.harvested * 2 + quests * TUNING.questFestivalBonus + world.stats.ordersDone * TUNING.orderFestivalBonus;
+  const preserveKinds = preservesKindsCount(world);
+  const score = world.stats.earned + world.rep * 15 + hybrids * 40 + world.stats.contracts * 60 + world.stats.harvested * 2 + quests * TUNING.questFestivalBonus + world.stats.ordersDone * TUNING.orderFestivalBonus
+    + (world.stats.preservesMade || 0) * TUNING.preserveFestival + preserveKinds * TUNING.preserveKindFestival
+    + (world.stats.fairPoints || 0) + (world.stats.rotations || 0);
   let rank = 'Seedling Keeper';
   if (score >= 4500) rank = 'Grand Beekeeper of the Hollow';
   else if (score >= 2600) rank = 'Master Gardener';
   else if (score >= 1400) rank = 'Seasoned Grower';
   else if (score >= 600) rank = 'Green Thumb';
-  world.festival = { score, rank, hybrids, quests };
+  world.festival = { score, rank, hybrids, quests, preserveKinds, ribbons: world.stats.ribbons || 0 };
   emit(world, { kind: 'festival' });
   pushLog(world, 'The Harvest Festival! Score ' + score + ' — ' + rank + '.');
 }
@@ -815,12 +949,12 @@ function pickPestKind(world, bed) {
   if (stage >= 1) { kinds.push('mite'); weights.push(seasonId === 'summer' ? 0.9 : seasonId === 'autumn' ? 0.6 : 0.3); }
   if (stage >= 1 && world.day > bed.saltUntil) {
     kinds.push('snail');
-    weights.push((world.weather === 'rain' ? 1.4 : 0.5) * (seasonId === 'winter' ? 0.3 : 1));
+    weights.push(((world.weather === 'rain' || world.weather === 'storm') ? 1.4 : 0.5) * (seasonId === 'winter' ? 0.3 : 1));
   }
   if (stage <= 1) { kinds.push('mole'); weights.push(0.7); }
   if (stage >= 2) {
     kinds.push('blight');
-    weights.push((seasonId === 'autumn' ? 0.8 : seasonId === 'summer' ? 0.5 : 0.3) * (world.weather === 'rain' ? 1.3 : 1));
+    weights.push((seasonId === 'autumn' ? 0.8 : seasonId === 'summer' ? 0.5 : 0.3) * ((world.weather === 'rain' || world.weather === 'storm') ? 1.3 : 1));
   }
   if (!kinds.length) return null;
   return world.rng.weighted(kinds, weights);
@@ -863,6 +997,9 @@ function stepCrow(world, dt) {
   crow.timer -= dt;
   if (crow.timer <= 0) {
     const stolen = bed.crop;
+    bed.lastCrop = stolen;
+    bed.rotBonus = false;
+    bed.tired = false;
     bed.state = 'tilled';
     bed.crop = null;
     bed.growth = 0;
@@ -889,13 +1026,17 @@ function seasonMul(world, crop, bed) {
 }
 
 function stepBeds(world, dt) {
-  const decayMul = world.weather === 'drought' ? TUNING.droughtDecayMul : world.weather === 'rain' ? 0.3 : 1;
+  const decayMul = world.weather === 'drought' ? TUNING.droughtDecayMul
+    : world.weather === 'heat' ? TUNING.heatDecayMul
+    : world.weather === 'storm' ? TUNING.stormDecayMul
+    : world.weather === 'rain' ? 0.3 : 1;
   for (let i = 0; i < BED_COUNT; i++) {
     const bed = world.beds[i];
     if (bed.waterFx > 0) bed.waterFx -= dt;
     const mulchMul = world.day <= bed.mulchUntil ? TUNING.mulchDecayMul : 1;
     bed.moisture = clamp(bed.moisture - TUNING.moistureDecay * decayMul * mulchMul * dt, 0, 1);
     if (world.weather === 'rain') bed.moisture = clamp(bed.moisture + TUNING.rainMoisturePerSec * dt, 0, 1);
+    if (world.weather === 'storm') bed.moisture = clamp(bed.moisture + TUNING.stormMoisturePerSec * dt, 0, 1);
 
     // Companion synergy: a different crop next door.
     bed.synergy = bed.state === 'planted' && neighbours(i).some((n) => {
@@ -951,6 +1092,11 @@ function stepBeds(world, dt) {
       let rate = dt / crop.growSeconds;
       rate *= seasonMul(world, crop, bed);
       rate *= 0.6 + 0.4 * bed.moisture;
+      // Bed memory and weather temperament: rotation rests the soil,
+      // the same crop again tires it, heatwaves push summer crops.
+      if (bed.rotBonus) rate *= TUNING.rotationMul;
+      else if (bed.tired) rate *= TUNING.tiredMul;
+      if (world.weather === 'heat' && crop.season === 'summer') rate *= TUNING.heatSummerMul;
       if (bed.synergy) rate *= TUNING.synergyMul;
       if (bed.composted) rate *= TUNING.compostMul * (world.upgrades.compostbin ? 1.15 : 1);
       if (bed.pest) {
@@ -1025,12 +1171,13 @@ function stepGardener(world, dt, intent) {
   }
 }
 
-// intent: { mx, my, tool, seed, toolBed, sleep, sell, deliver, buySeed, buyUpgrade }
+// intent: { mx, my, tool, seed, toolBed, sleep, sell, deliver, jar, buySeed, buyUpgrade }
 export function step(world, dt, intent = {}) {
   if (world.festival) return;
   world.time += dt;
   world.dayTime += dt;
 
+  if (intent.jar) pushLog(world, jarPreserve(world));
   if (intent.sell) pushLog(world, sellBasket(world));
   if (intent.deliver) pushLog(world, deliverOrder(world));
   if (intent.buySeed) pushLog(world, buySeed(world, intent.buySeed));
@@ -1048,10 +1195,10 @@ export function step(world, dt, intent = {}) {
 
 export function serialize(world) {
   return JSON.stringify({
-    day: world.day, dayTime: world.dayTime, weather: world.weather, forecast: world.forecast,
+    day: world.day, dayTime: world.dayTime, weather: world.weather, forecast: world.forecast, forecast2: world.forecast2,
     coins: world.coins, rep: world.rep, stamina: world.stamina, canCharges: world.canCharges,
     beds: world.beds.map((b) => ({ ...b, pest: b.pest ? { ...b.pest } : null })),
-    seeds: world.seeds, basket: world.basket, orders: world.orders, orderBook: world.orderBook, quests: world.quests, event: world.event, contract: world.contract,
+    seeds: world.seeds, basket: world.basket, preservesKinds: world.preservesKinds, journal: world.journal, orders: world.orders, orderBook: world.orderBook, quests: world.quests, event: world.event, contract: world.contract,
     upgrades: world.upgrades, discovered: world.discovered, stats: world.stats,
     gardener: { x: world.gardener.x, y: world.gardener.y, tool: world.gardener.tool, seed: world.gardener.seed },
     festival: world.festival,
@@ -1063,14 +1210,14 @@ export function deserialize(json, seed) {
   try {
     const d = JSON.parse(json);
     Object.assign(world, {
-      day: d.day, dayTime: d.dayTime, weather: d.weather, forecast: d.forecast,
+      day: d.day, dayTime: d.dayTime, weather: d.weather, forecast: d.forecast, forecast2: d.forecast2 || d.forecast,
       coins: d.coins, rep: d.rep, stamina: d.stamina, canCharges: d.canCharges,
-      seeds: d.seeds, basket: d.basket,
+      seeds: d.seeds, basket: d.basket, preservesKinds: d.preservesKinds || {}, journal: d.journal || [],
       quests: d.quests || world.quests,
       event: d.event || 'none',
       contract: d.contract || world.contract, upgrades: d.upgrades,
       discovered: d.discovered,
-      stats: { contracts: 0, questsDone: 0, eventsSeen: 0, pestsHandled: { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0, blight: 0 }, ...d.stats },
+      stats: { contracts: 0, questsDone: 0, eventsSeen: 0, pestsHandled: { aphid: 0, mite: 0, snail: 0, mole: 0, crow: 0, blight: 0 }, preservesMade: 0, fairsEntered: 0, ribbons: 0, fairPoints: 0, rotations: 0, ...d.stats },
       festival: d.festival,
     });
     // Re-link the board to the book so deliveries keep advancing it.
@@ -1094,9 +1241,9 @@ export function deserialize(json, seed) {
 
 // A compact fingerprint for determinism checks.
 export function hashWorld(world) {
-  const parts = [world.day, world.coins, world.stats.harvested, world.stats.crosses, world.stats.contracts || 0, world.stats.questsDone || 0, world.event || '-', world.contract ? world.contract.hybrid : '-', world.orders.map((o) => o.crop + o.qty).join(','), orderBookProgress(world).done];
+  const parts = [world.day, world.coins, world.stats.harvested, world.stats.crosses, world.stats.contracts || 0, world.stats.questsDone || 0, world.event || '-', world.contract ? world.contract.hybrid : '-', world.orders.map((o) => o.crop + o.qty).join(','), orderBookProgress(world).done, world.forecast2 || '-', world.stats.preservesMade || 0, preservesKindsCount(world), world.stats.fairsEntered || 0, world.stats.ribbons || 0, world.stats.fairPoints || 0, world.stats.rotations || 0];
   for (const b of world.beds) {
-    parts.push(b.state, b.crop || '-', Math.round(b.growth * 1000), Math.round(b.moisture * 1000), b.crossedWith || '-', b.pest ? b.pest.kind : '-', (b.netted ? 'N' : '') + (world.day <= b.mulchUntil ? 'M' : '') + (world.day <= b.lampUntil ? 'L' : ''));
+    parts.push(b.state, b.crop || '-', Math.round(b.growth * 1000), Math.round(b.moisture * 1000), b.crossedWith || '-', b.pest ? b.pest.kind : '-', (b.netted ? 'N' : '') + (world.day <= b.mulchUntil ? 'M' : '') + (world.day <= b.lampUntil ? 'L' : '') + (b.rotBonus ? 'R' : '') + (b.tired ? 'T' : ''), b.lastCrop || '-');
   }
   let h = 2166136261;
   const s = parts.join('|');

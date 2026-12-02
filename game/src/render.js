@@ -6,10 +6,10 @@
 import {
   VIEW_W, VIEW_H, COLS, ROWS, FIELD_X, FIELD_Y, BED_W, BED_H, BED_GAP_X, BED_GAP_Y,
   PANEL_X, PANEL_W, SEASONS, DAYS_PER_SEASON, YEAR_DAYS, WEATHERS, TOOLS, UPGRADES,
-  TUNING, PALETTE, WELL, STALL, PESTS, EVENTS, bedRect, bedCenter,
+  TUNING, PALETTE, WELL, STALL, PESTS, EVENTS, PRESERVES, fairOfDay, nextFair, bedRect, bedCenter,
 } from './config.js';
 import { CROPS, BASE_CROP_IDS, HYBRID_IDS, stageOf, STAGE_NAMES, BLOOM_STAGE, RIPE_STAGE } from './crops.js';
-import { basketValue, basketCount, canCapacity, neighbours, seasonIndexOfDay, seasonOf, contractState, bestBedOf, contractPairBeds, beeNeedSeconds, questsOfSeason, questsDoneCount, fulfillableOrder, orderPayout, orderBookProgress } from './world.js';
+import { basketValue, basketCount, canCapacity, neighbours, seasonIndexOfDay, seasonOf, contractState, bestBedOf, contractPairBeds, beeNeedSeconds, questsOfSeason, questsDoneCount, fulfillableOrder, orderPayout, orderBookProgress, prizeStars, preserveCandidate, preservesKindsCount } from './world.js';
 import { clamp, lerp } from './random.js';
 
 const FONT = 'Georgia, "Times New Roman", serif';
@@ -286,6 +286,37 @@ function drawWeatherIcon(ctx, id, x, y, s) {
     ctx.lineTo(2, 11);
     ctx.lineTo(6, 14);
     ctx.stroke();
+  } else if (id === 'storm') {
+    ctx.fillStyle = '#5a6d85';
+    ctx.beginPath();
+    ctx.arc(-5, -2, 7, 0, Math.PI * 2);
+    ctx.arc(4, -4, 8, 0, Math.PI * 2);
+    ctx.arc(9, -1, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f7c948';
+    ctx.beginPath();
+    ctx.moveTo(1, 2);
+    ctx.lineTo(-3, 9);
+    ctx.lineTo(1, 9);
+    ctx.lineTo(-2, 15);
+    ctx.lineTo(5, 7);
+    ctx.lineTo(1, 7);
+    ctx.lineTo(4, 2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (id === 'heat') {
+    ctx.fillStyle = '#e5534b';
+    ctx.beginPath();
+    ctx.arc(0, -2, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#e5534b';
+    ctx.lineWidth = 2;
+    for (const dx of [-7, 0, 7]) {
+      ctx.beginPath();
+      ctx.moveTo(dx, 9);
+      ctx.quadraticCurveTo(dx - 2.4, 12, dx, 15);
+      ctx.stroke();
+    }
   } else {
     ctx.strokeStyle = '#7fd0f7';
     ctx.lineWidth = 2.2;
@@ -316,6 +347,9 @@ function drawCalendar(ctx, world) {
   ctx.fillText('SEASON CALENDAR', x + 12, y + 20);
   ctx.font = '13px ' + FONT;
   ctx.fillText('Day ' + Math.min(world.day, YEAR_DAYS) + ' of ' + YEAR_DAYS, x + 170, y + 20);
+  ctx.fillStyle = '#b8860b';
+  ctx.font = 'bold 11px ' + FONT;
+  ctx.fillText('★ = fair day (12 fairs)', x + 262, y + 20);
   const segW = (w - 24) / 4;
   const curSeason = seasonIndexOfDay(world.day);
   for (let s = 0; s < 4; s++) {
@@ -344,6 +378,12 @@ function drawCalendar(ctx, world) {
       ctx.fillStyle = PALETTE.ink;
       ctx.font = '9px ' + FONT;
       ctx.fillText(String(d + 1), cx, cy + 3);
+      // Fair days carry a gold star over their calendar dot.
+      if (fairOfDay(dayNum)) {
+        ctx.fillStyle = '#b8860b';
+        ctx.font = 'bold 10px ' + FONT;
+        ctx.fillText('★', cx, cy + 13);
+      }
     }
     if (s === curSeason) {
       ctx.strokeStyle = '#b02a24';
@@ -361,32 +401,39 @@ function drawTopRight(ctx, world) {
   const w = 296;
   const h = 78;
   panel(ctx, x, y, w, h, null);
-  drawWeatherIcon(ctx, world.weather, x + 30, y + 26, 1);
+  drawWeatherIcon(ctx, world.weather, x + 24, y + 21, 0.9);
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = 'bold 15px ' + FONT;
+  ctx.font = 'bold 14.5px ' + FONT;
   ctx.textAlign = 'left';
-  ctx.fillText('Today: ' + WEATHERS[world.weather].name, x + 52, y + 24);
-  ctx.font = '13px ' + FONT;
-  ctx.fillText('Tomorrow: ' + WEATHERS[world.forecast].name, x + 52, y + 44);
-  drawWeatherIcon(ctx, world.forecast, x + 262, y + 24, 0.8);
-  // Today's hollow event, named beside the forecast.
+  ctx.fillText('Today: ' + WEATHERS[world.weather].name, x + 44, y + 20);
+  // Today's hollow event, named beside the weather.
   const ev = EVENTS[world.event || 'none'];
   ctx.fillStyle = world.event && world.event !== 'none' ? '#6d4fc2' : '#8a7a5a';
-  ctx.font = 'bold 12px ' + FONT;
+  ctx.font = 'bold 11.5px ' + FONT;
   ctx.textAlign = 'right';
-  ctx.fillText(world.event && world.event !== 'none' ? '✦ ' + ev.name : 'no hollow event', x + w - 12, y + 44);
+  ctx.fillText(world.event && world.event !== 'none' ? '✦ ' + ev.name : 'no hollow event', x + w - 12, y + 20);
   ctx.textAlign = 'left';
+  // The 3-day forecast strip: tomorrow and the day after, icon + name.
+  ctx.fillStyle = '#6b5a3e';
+  ctx.font = 'bold 10.5px ' + FONT;
+  ctx.fillText('Forecast', x + 12, y + 41);
+  drawWeatherIcon(ctx, world.forecast, x + 74, y + 38, 0.62);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = '11.5px ' + FONT;
+  ctx.fillText('Tmr: ' + WEATHERS[world.forecast].name, x + 88, y + 41);
+  drawWeatherIcon(ctx, world.forecast2 || world.forecast, x + 196, y + 38, 0.62);
+  ctx.fillText('+2: ' + WEATHERS[world.forecast2 || world.forecast].name, x + 210, y + 41);
   // Day progress: a sun travelling its arc.
   const frac = clamp(world.dayTime / TUNING.dayLength, 0, 1);
   ctx.strokeStyle = '#c9a86a';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(x + 40, y + 72, 30, Math.PI, 0);
+  ctx.arc(x + 40, y + 74, 26, Math.PI, 0);
   ctx.stroke();
   const a = Math.PI + frac * Math.PI;
   ctx.fillStyle = '#f7c948';
   ctx.beginPath();
-  ctx.arc(x + 40 + Math.cos(a) * 30, y + 72 + Math.sin(a) * 30, 5, 0, Math.PI * 2);
+  ctx.arc(x + 40 + Math.cos(a) * 26, y + 74 + Math.sin(a) * 26, 5, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '12px ' + FONT;
@@ -603,22 +650,25 @@ function drawBed(ctx, world, i, t, hoverBed) {
       ctx.restore();
     }
     // Protection tags stacked at the bed's top-right: NET, SALT, MULCH,
-    // LAMP — each shown only while its protection is active.
+    // LAMP, plus the bed-journal tags ROT +15% / TIRED — each shown
+    // only while its effect is active.
     {
       const tags = [];
       if (bed.netted) tags.push({ text: 'NET ✓', bg: '#2f7fb8', fg: '#ffffff' });
       if (world.day <= bed.saltUntil) tags.push({ text: 'SALT ✓', bg: '#f4f6f8', fg: '#2f5d7d' });
       if (world.day <= bed.mulchUntil) tags.push({ text: 'MULCH ✓', bg: '#c9a86a', fg: '#ffffff' });
       if (world.day <= bed.lampUntil) tags.push({ text: 'LAMP ✓', bg: '#f2b33d', fg: '#ffffff' });
+      if (bed.rotBonus) tags.push({ text: 'ROT +15%', bg: '#2f7d3c', fg: '#ffffff' });
+      else if (bed.tired) tags.push({ text: 'TIRED', bg: '#8a5f38', fg: '#ffffff' });
       tags.forEach((tag, ti) => {
-        const tagY = r.y + 23 + ti * 18;
+        const tagY = r.y + 23 + ti * 17;
         ctx.fillStyle = tag.bg;
-        roundRect(ctx, r.x + r.w - 58, tagY, 53, 16, 8);
+        roundRect(ctx, r.x + r.w - 61, tagY, 56, 15, 8);
         ctx.fill();
         ctx.fillStyle = tag.fg;
-        ctx.font = 'bold 10px ' + FONT;
+        ctx.font = 'bold 9.5px ' + FONT;
         ctx.textAlign = 'center';
-        ctx.fillText(tag.text, r.x + r.w - 31, tagY + 12);
+        ctx.fillText(tag.text, r.x + r.w - 33, tagY + 11.5);
       });
     }
     // Soil-moisture carry-over bar (blue, above the growth bar): the water
@@ -658,8 +708,8 @@ function drawBed(ctx, world, i, t, hoverBed) {
     ctx.quadraticCurveTo(r.x + r.w - 18, r.y + r.h - 34, r.x + r.w - 12, r.y + r.h - 42);
     ctx.fill();
     // One status pill at the bed's lower left, above the bars: crossed
-    // beats thirsty beats compost. (The protection tags own the upper
-    // right, so the two never overlap.)
+    // beats prize beats thirsty beats compost. (The protection tags
+    // own the upper right, so the two never overlap.)
     if (bed.crossedWith) {
       const label = '✿→ ' + CROPS[bed.crossedWith].name;
       ctx.font = 'bold 11px ' + FONT;
@@ -670,6 +720,18 @@ function drawBed(ctx, world, i, t, hoverBed) {
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'left';
       ctx.fillText(label, r.x + 12, r.y + 65);
+    } else if (stage === RIPE_STAGE && prizeStars(bed) >= 3) {
+      // A ripe 3-star crop is fair-ready: the judges would love it.
+      ctx.fillStyle = '#f2b33d';
+      roundRect(ctx, r.x + 5, r.y + 52, 84, 17, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#b8860b';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#5a3d08';
+      ctx.font = 'bold 11px ' + FONT;
+      ctx.textAlign = 'left';
+      ctx.fillText('PRIZE ★★★', r.x + 12, r.y + 65);
     } else if (bed.wilted) {
       ctx.fillStyle = '#e5534b';
       roundRect(ctx, r.x + 5, r.y + 52, 66, 17, 8);
@@ -832,7 +894,7 @@ function drawBed(ctx, world, i, t, hoverBed) {
       ctx.font = 'bold 10.5px ' + FONT;
       const aw = ctx.measureText(pillText).width + 14;
       const ax = clamp(p.x - aw / 2, r.x + 4, r.x + r.w - aw - 4);
-      const ay = clamp(p.y + bob - 26, r.y + 42, r.y + r.h - 46);
+      const ay = clamp(p.y + bob - 26, r.y + 26, r.y + r.h - 46);
       ctx.fillStyle = pillColor;
       roundRect(ctx, ax, ay, aw, 16, 8);
       ctx.fill();
@@ -1459,18 +1521,17 @@ function drawProps(ctx, world, t) {
     ctx.closePath();
     ctx.fill();
   }
-  ctx.fillStyle = '#f2b33d';
-  ctx.beginPath();
-  ctx.arc(sx - 24, sy - 12, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#e5534b';
-  ctx.beginPath();
-  ctx.arc(sx - 8, sy - 12, 6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#9fe870';
-  ctx.beginPath();
-  ctx.arc(sx + 8, sy - 12, 6, 0, Math.PI * 2);
-  ctx.fill();
+  // The preserve shelf in miniature: twelve jars on the stall counter,
+  // coloured once that kind has been jarred.
+  PRESERVES.forEach((p, i) => {
+    const jx = sx - 42 + i * 7.4;
+    const made = world.preservesKinds && world.preservesKinds[p.crop];
+    ctx.fillStyle = made ? CROPS[p.crop].fruit : 'rgba(184,168,136,0.35)';
+    roundRect(ctx, jx, sy - 15, 6, 9, 2);
+    ctx.fill();
+    ctx.fillStyle = made ? '#8a5f38' : '#b8a888';
+    ctx.fillRect(jx, sy - 17, 6, 2.4);
+  });
   ctx.fillStyle = PALETTE.ink;
   ctx.font = 'bold 11px ' + FONT;
   ctx.textAlign = 'right';
@@ -1531,6 +1592,38 @@ function drawProps(ctx, world, t) {
     ctx.textAlign = 'right';
     ctx.fillText('SPRINKLER LINE', FIELD_X + COLS * (BED_W + BED_GAP_X) - BED_GAP_X, FIELD_Y - 14);
   }
+  // Fair-day bunting strung over the field, with the judging promise.
+  if (fairOfDay(world.day)) {
+    const flagColors = ['#e5534b', '#f2b33d', '#7ec850', '#4db2e8', '#9b7ede', '#ff7a3c'];
+    for (let k = 0; k < 20; k++) {
+      const fx = 34 + k * 42;
+      const fy = 121 + Math.sin(k * 0.9) * 3;
+      ctx.fillStyle = flagColors[k % flagColors.length];
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + 16, fy);
+      ctx.lineTo(fx + 8, fy + 12);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(90,61,8,0.7)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(30, 121);
+    ctx.lineTo(874, 121);
+    ctx.stroke();
+    ctx.fillStyle = '#f2b33d';
+    roundRect(ctx, 348, 118, 204, 17, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#b8860b';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#5a3d08';
+    ctx.font = 'bold 11px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.fillText('★ FAIR DAY · judged at dusk', 450, 130.5);
+    ctx.textAlign = 'left';
+  }
   if (world.upgrades.hive) {
     const hx = 863;
     const hy = 120;
@@ -1556,28 +1649,35 @@ function drawProps(ctx, world, t) {
 // Bottom bar: nine tools, stamina and can. Geometry is computed once
 // here so drawing and mouse hit-testing never disagree.
 
-const SEED_PANEL_Y = 80;
-const SEED_ROWS_Y = SEED_PANEL_Y + 24;
+const SEED_PANEL_Y = 10;
+const SEED_ROWS_Y = SEED_PANEL_Y + 30;
 const SEED_CHIP_W = 166;
-const SEED_CHIP_H = 17;
-const SEED_ROW_H = 19;
+const SEED_CHIP_H = 14.5;
+const SEED_ROW_H = 16;
 
 export function panelLayout(world) {
   const seedIds = [...BASE_CROP_IDS, ...HYBRID_IDS.filter((id) => world.discovered[id])];
   const seedRows = Math.ceil(seedIds.length / 2);
-  const seedPanelH = 24 + seedRows * SEED_ROW_H + 3;
+  const seedPanelH = 30 + seedRows * SEED_ROW_H + 3;
   const marketY = SEED_PANEL_Y + seedPanelH + 4;
-  const marketH = 132;
+  const marketH = 112;
   const questY = marketY + marketH + 4;
-  const questH = 96;
+  const questH = 94;
   const ledgerY = questY + questH + 4;
-  const ledgerH = 60;
-  const upgradesY = ledgerY + ledgerH + 4;
-  const upgradesH = 78;
-  const contractY = upgradesY + upgradesH + 4;
-  const contractH = 56;
-  return { seedIds, seedPanelH, marketY, marketH, questY, questH, ledgerY, ledgerH, upgradesY, upgradesH, contractY, contractH };
+  const ledgerH = 64;
+  const preservesY = ledgerY + ledgerH + 4;
+  const preservesH = 84;
+  const journalY = preservesY + preservesH + 4;
+  const journalH = 52;
+  const contractY = journalY + journalH + 4;
+  const contractH = 54;
+  return { seedIds, seedPanelH, marketY, marketH, questY, questH, ledgerY, ledgerH, preservesY, preservesH, journalY, journalH, contractY, contractH };
 }
+
+// The upgrades strip sits between the field and the tool bar, so the
+// right-hand column has room for the preserves shelf and bed journal.
+export const UPGRADES_STRIP = { x: 175, y: 584, w: 500, h: 50 };
+const UPGRADE_SHORT = { bigcan: 'Grand Can', hive: 'Bee Hive', scarecrow: 'Scarecrow', compostbin: 'Compost', sprinkler: 'Sprinkler', greenhouse: 'Greenhouse' };
 
 export function panelButtons(world) {
   const btns = [];
@@ -1589,14 +1689,13 @@ export function panelButtons(world) {
     const cx = x + 10 + col * (SEED_CHIP_W + 6);
     const cy = SEED_ROWS_Y + row * SEED_ROW_H;
     btns.push({ id: 'seed:' + id, x: cx, y: cy, w: 114, h: SEED_CHIP_H, crop: id, chipX: cx, chipY: cy });
-    if (!CROPS[id].hybrid) btns.push({ id: 'buy:' + id, x: cx + 118, y: cy + 1, w: 44, h: 15, crop: id });
+    if (!CROPS[id].hybrid) btns.push({ id: 'buy:' + id, x: cx + 118, y: cy + 1, w: 44, h: 12.5, crop: id });
   });
   btns.push({ id: 'sell', x: x + 10, y: L.marketY + L.marketH - 24, w: 164, h: 20 });
   btns.push({ id: 'deliver', x: x + 184, y: L.marketY + L.marketH - 24, w: 164, h: 20 });
+  btns.push({ id: 'jar', x: x + 10, y: L.preservesY + 62, w: 164, h: 18 });
   UPGRADES.forEach((u, i) => {
-    const col = i % 3;
-    const row = Math.floor(i / 3);
-    btns.push({ id: 'upgrade:' + u.id, x: x + 10 + col * 116, y: L.upgradesY + 25 + row * 26, w: 110, h: 23, upgrade: u.id });
+    btns.push({ id: 'upgrade:' + u.id, x: UPGRADES_STRIP.x + 8 + i * 81, y: UPGRADES_STRIP.y + 15, w: 77, h: 31, upgrade: u.id });
   });
   TOOLS.forEach((tl, i) => {
     btns.push({ id: 'tool:' + tl.id, x: 24 + i * 56, y: 646, w: 52, h: 40, tool: tl.id });
@@ -1633,7 +1732,7 @@ function drawPanel(ctx, world) {
   for (const b of panelButtons(world)) byId[b.id] = b;
 
   // Seed inventory: two-column chips, icon + name + count + buy tag.
-  panel(ctx, x, SEED_PANEL_Y, PANEL_W, L.seedPanelH, 'SEED INVENTORY · 16 crops (8 + 8 hybrids)');
+  panel(ctx, x, SEED_PANEL_Y, PANEL_W, L.seedPanelH, 'SEED INVENTORY · 20 crops (10 + 10 hybrids)');
   for (const id of L.seedIds) {
     const crop = CROPS[id];
     const b = byId['seed:' + id];
@@ -1645,15 +1744,15 @@ function drawPanel(ctx, world) {
     ctx.strokeStyle = active ? '#3c6e2e' : '#d8cdb2';
     ctx.lineWidth = active ? 2.2 : 1.1;
     ctx.stroke();
-    drawCropIcon(ctx, crop, b.chipX + 14, b.chipY - 6, 0.36);
+    drawCropIcon(ctx, crop, b.chipX + 14, b.chipY - 7, 0.34);
     ctx.fillStyle = PALETTE.ink;
-    ctx.font = 'bold 10.5px ' + FONT;
+    ctx.font = 'bold 10px ' + FONT;
     ctx.textAlign = 'left';
-    ctx.fillText(crop.name + (crop.hybrid ? ' ✿' : ''), b.chipX + 28, b.chipY + 12.5);
+    ctx.fillText(crop.name + (crop.hybrid ? ' ✿' : ''), b.chipX + 28, b.chipY + 11);
     ctx.fillStyle = count > 0 ? '#2f7d3c' : '#b02a24';
-    ctx.font = 'bold 11px ' + FONT;
+    ctx.font = 'bold 10.5px ' + FONT;
     ctx.textAlign = 'right';
-    ctx.fillText('×' + count, b.chipX + 112, b.chipY + 12.5);
+    ctx.fillText('×' + count, b.chipX + 112, b.chipY + 11);
     const buy = byId['buy:' + id];
     if (buy) {
       ctx.fillStyle = world.coins < crop.seedCost ? '#d8cdb2' : '#fff3d0';
@@ -1663,14 +1762,14 @@ function drawPanel(ctx, world) {
       ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.fillStyle = PALETTE.ink;
-      ctx.font = 'bold 10px ' + FONT;
-      ctx.textAlign = 'center';
-      ctx.fillText('Buy ' + crop.seedCost, buy.x + buy.w / 2, buy.y + 11.5);
-    } else {
-      ctx.fillStyle = '#6d4fc2';
       ctx.font = 'bold 9.5px ' + FONT;
       ctx.textAlign = 'center';
-      ctx.fillText('bee-bred', b.chipX + 140, b.chipY + 12.5);
+      ctx.fillText('Buy ' + crop.seedCost, buy.x + buy.w / 2, buy.y + 10);
+    } else {
+      ctx.fillStyle = '#6d4fc2';
+      ctx.font = 'bold 9px ' + FONT;
+      ctx.textAlign = 'center';
+      ctx.fillText('bee-bred', b.chipX + 140, b.chipY + 11);
     }
   }
 
@@ -1683,18 +1782,19 @@ function drawPanel(ctx, world) {
   ctx.fillStyle = PALETTE.ink;
   ctx.textAlign = 'left';
   if (!entries.length) {
-    ctx.fillText('Basket empty — harvest a ripe crop (tool 5).', x + 12, L.marketY + 36);
+    ctx.fillText('Basket empty — harvest a ripe crop (tool 5).', x + 12, L.marketY + 34);
   } else {
     let line = '';
     for (const [id, list] of entries) {
       const stars = list.map((st) => '★'.repeat(st)).join(' ');
       line += CROPS[id].name + ' ×' + list.length + ' ' + stars + '   ';
     }
-    ctx.fillText(line.slice(0, 56), x + 12, L.marketY + 36);
+    const cut = line.length > 44 ? line.slice(0, line.lastIndexOf(' ', 44)) : line;
+    ctx.fillText(cut + '· ' + basketValue(world) + 'c', x + 12, L.marketY + 34);
   }
   const ready = fulfillableOrder(world);
   world.orders.forEach((order, i) => {
-    const oy = L.marketY + 50 + i * 14;
+    const oy = L.marketY + 46 + i * 12.5;
     const have = (world.basket[order.crop] || []).length;
     const canFill = have >= order.qty;
     drawCropIcon(ctx, CROPS[order.crop], x + 20, oy - 9, 0.34);
@@ -1706,9 +1806,6 @@ function drawPanel(ctx, world) {
     ctx.fillText(canFill ? 'READY ✓' : have + '/' + order.qty, x + PANEL_W - 12, oy);
   });
   ctx.textAlign = 'left';
-  ctx.font = '11px ' + FONT;
-  ctx.fillStyle = '#6b5a3e';
-  ctx.fillText('Basket ' + basketCount(world) + ' crops · ' + basketValue(world) + 'c — finish the 24-order book: +200c', x + 12, L.marketY + 104);
   const sellB = byId.sell;
   ctx.fillStyle = basketValue(world) <= 0 ? '#d8cdb2' : '#fff3d0';
   roundRect(ctx, sellB.x, sellB.y, sellB.w, sellB.h, 7);
@@ -1731,51 +1828,156 @@ function drawPanel(ctx, world) {
   ctx.fillText(ready ? 'Deliver (F) · +' + orderPayout(world, ready) + 'c' : 'Deliver (F) · no order ready', delB.x + delB.w / 2, delB.y + 14);
   ctx.textAlign = 'left';
 
-  // Season quest board: this season's four quests with live progress.
+  // Season quest board: this season's five quests with live progress.
   const season = seasonOf(world);
-  panel(ctx, x, L.questY, PANEL_W, L.questH, 'SEASON QUESTS · ' + season.name + ' · ' + questsDoneCount(world) + '/16 done');
+  panel(ctx, x, L.questY, PANEL_W, L.questH, 'SEASON QUESTS · ' + season.name + ' · ' + questsDoneCount(world) + '/20 done');
   questsOfSeason(world, season.id).forEach((q, i) => {
-    const qy = L.questY + 24 + i * 17;
-    ctx.font = 'bold 11px ' + FONT;
+    const qy = L.questY + 23 + i * 14;
+    ctx.font = 'bold 10.5px ' + FONT;
     ctx.fillStyle = q.done ? '#2f7d3c' : PALETTE.ink;
     ctx.textAlign = 'left';
-    ctx.fillText((q.done ? '✓ ' : '• ') + q.text, x + 12, qy + 9);
+    ctx.fillText((q.done ? '✓ ' : '• ') + q.text, x + 12, qy + 8);
     ctx.textAlign = 'right';
-    ctx.fillText(q.done ? '+' + q.reward + 'c ✓' : Math.min(q.progress, q.target) + '/' + q.target + ' · ' + q.reward + 'c', x + PANEL_W - 12, qy + 9);
+    ctx.fillText(q.done ? '+' + q.reward + 'c ✓' : Math.min(q.progress, q.target) + '/' + q.target + ' · ' + q.reward + 'c', x + PANEL_W - 12, qy + 8);
     ctx.fillStyle = 'rgba(34,51,31,0.22)';
-    roundRect(ctx, x + 12, qy + 11, PANEL_W - 24, 3, 2);
+    roundRect(ctx, x + 12, qy + 10, PANEL_W - 24, 2.6, 2);
     ctx.fill();
     ctx.fillStyle = q.done ? '#2f7d3c' : '#f2b33d';
-    roundRect(ctx, x + 12, qy + 11, Math.max(3, (PANEL_W - 24) * clamp(q.progress / q.target, 0, 1)), 3, 2);
+    roundRect(ctx, x + 12, qy + 10, Math.max(3, (PANEL_W - 24) * clamp(q.progress / q.target, 0, 1)), 2.6, 2);
     ctx.fill();
   });
   ctx.textAlign = 'left';
 
-  // Breeding ledger (4 columns x 2 rows).
+  // Breeding ledger (4 columns x 3 rows for ten hybrids).
   const bredCount = HYBRID_IDS.filter((id) => world.discovered[id]).length;
-  panel(ctx, x, L.ledgerY, PANEL_W, L.ledgerH, 'BREEDING LEDGER — ' + bredCount + '/8 hybrids bred');
+  panel(ctx, x, L.ledgerY, PANEL_W, L.ledgerH, 'BREEDING LEDGER — ' + bredCount + '/10 hybrids bred');
   HYBRID_IDS.forEach((id, i) => {
     const crop = CROPS[id];
     const col = i % 4;
     const row = Math.floor(i / 4);
     const lx = x + 10 + col * 86;
-    const ly = L.ledgerY + 27 + row * 16;
+    const ly = L.ledgerY + 26 + row * 13.5;
     if (world.discovered[id]) {
-      drawCropIcon(ctx, crop, lx + 8, ly - 6, 0.3);
+      drawCropIcon(ctx, crop, lx + 8, ly - 6, 0.28);
       ctx.fillStyle = PALETTE.ink;
-      ctx.font = 'bold 10px ' + FONT;
+      ctx.font = 'bold 9.5px ' + FONT;
       ctx.textAlign = 'left';
       ctx.fillText(crop.name, lx + 18, ly + 3.5);
     } else {
       ctx.fillStyle = '#b8a888';
-      ctx.font = 'bold 10px ' + FONT;
+      ctx.font = 'bold 9.5px ' + FONT;
       ctx.textAlign = 'left';
       ctx.fillText('? × ? unknown', lx + 2, ly + 3.5);
     }
   });
 
-  // Upgrades (3 columns x 2 rows).
-  panel(ctx, x, L.upgradesY, PANEL_W, L.upgradesH, 'UPGRADES');
+  // Preserve shelf: twelve jar slots, filled in crop colour once that
+  // kind has been jarred; the fair line names the next village fair.
+  const kinds = preservesKindsCount(world);
+  panel(ctx, x, L.preservesY, PANEL_W, L.preservesH, 'PRESERVE SHELF · ' + kinds + '/12 kinds · ' + (world.stats.preservesMade || 0) + ' jars');
+  PRESERVES.forEach((p, i) => {
+    const jx = x + 12 + i * 27.4;
+    const jy = L.preservesY + 27;
+    const made = world.preservesKinds && world.preservesKinds[p.crop];
+    ctx.fillStyle = made ? CROPS[p.crop].fruit : 'rgba(184,168,136,0.25)';
+    roundRect(ctx, jx, jy + 3, 20, 16, 4);
+    ctx.fill();
+    ctx.strokeStyle = made ? CROPS[p.crop].fruitDark : '#b8a888';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = made ? '#8a5f38' : '#b8a888';
+    ctx.fillRect(jx + 2, jy, 16, 4);
+    ctx.fillStyle = made ? PALETTE.ink : '#b8a888';
+    ctx.font = 'bold 8px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.fillText(CROPS[p.crop].name.slice(0, 2).toUpperCase(), jx + 10, jy + 14.5);
+  });
+  const fairToday = fairOfDay(world.day);
+  const nf = nextFair(world.day);
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 10.5px ' + FONT;
+  ctx.fillStyle = '#b8860b';
+  if (fairToday) {
+    ctx.fillText('★ TODAY: ' + fairToday.name + ' — best crop judged at dusk!', x + 12, L.preservesY + 57);
+  } else if (nf) {
+    ctx.fillText('★ Fairs: ribbons ' + (world.stats.ribbons || 0) + '/12 · next Day ' + nf.day + ' ' + nf.name, x + 12, L.preservesY + 57);
+  } else {
+    ctx.fillText('★ Fairs done: ribbons ' + (world.stats.ribbons || 0) + '/12', x + 12, L.preservesY + 57);
+  }
+  const jarB = byId.jar;
+  const cand = preserveCandidate(world);
+  ctx.fillStyle = cand ? '#fff3d0' : '#d8cdb2';
+  roundRect(ctx, jarB.x, jarB.y, jarB.w, jarB.h, 7);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.panelEdge;
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = 'bold 10.5px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.fillText('Jar preserves (J)', jarB.x + jarB.w / 2, jarB.y + 13);
+  ctx.textAlign = 'left';
+  ctx.font = '10px ' + FONT;
+  ctx.fillStyle = '#6b5a3e';
+  ctx.fillText(cand ? PRESERVES.find((p) => p.crop === cand.crop).name + ' +' + cand.value + 'c' : 'needs 2 of a kind in basket', x + 182, L.preservesY + 74);
+
+  // Bed journal: beds remember their last crop; the journal keeps the
+  // latest harvest memories and the rotation count.
+  panel(ctx, x, L.journalY, PANEL_W, L.journalH, 'BED JOURNAL · ' + (world.stats.rotations || 0) + ' rotations');
+  ctx.font = '10.5px ' + FONT;
+  ctx.fillStyle = PALETTE.ink;
+  ctx.textAlign = 'left';
+  const journalLines = (world.journal || []).slice(-2);
+  if (!journalLines.length) {
+    ctx.fillText('Harvest a bed — it remembers its crop.', x + 12, L.journalY + 34);
+    ctx.fillText('Sow a different crop next: +15% growth.', x + 12, L.journalY + 47);
+  } else {
+    journalLines.forEach((line, i) => ctx.fillText(line, x + 12, L.journalY + 34 + i * 13));
+  }
+
+  // Today's Cross Contract: the day's breeding goal, parents, progress.
+  const cs = contractState(world);
+  const c = world.contract;
+  if (c && cs) {
+    panel(ctx, x, L.contractY, PANEL_W, L.contractH, null);
+    ctx.fillStyle = '#6d4fc2';
+    ctx.font = 'bold 13px ' + FONT;
+    ctx.textAlign = 'left';
+    ctx.fillText("TODAY'S CROSS — breed " + CROPS[c.hybrid].name + ' ✿', x + 12, L.contractY + 15);
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = '11.5px ' + FONT;
+    const pairBeds = contractPairBeds(world);
+    const stageOfBed = (p) => {
+      const inPair = pairBeds.find((i) => i >= 0 && world.beds[i].crop === p);
+      const i = inPair != null ? inPair : bestBedOf(world, p);
+      return i < 0 ? 'not planted' : STAGE_NAMES[stageOf(world.beds[i].growth)];
+    };
+    ctx.fillText(
+      CROPS[c.parents[0]].name + ' (' + stageOfBed(c.parents[0]) + ') × ' + CROPS[c.parents[1]].name + ' (' + stageOfBed(c.parents[1]) + ') → +' + c.reward + 'c +' + c.rep + ' rep',
+      x + 12, L.contractY + 28,
+    );
+    // Progress bar + next-step text.
+    ctx.fillStyle = 'rgba(34,51,31,0.25)';
+    roundRect(ctx, x + 12, L.contractY + 32, PANEL_W - 24, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = cs.status === 'done' ? '#2f7d3c' : '#9b7ede';
+    roundRect(ctx, x + 12, L.contractY + 32, (PANEL_W - 24) * clamp(cs.pct, 0, 1), 6, 3);
+    ctx.fill();
+    ctx.fillStyle = '#4a3f2a';
+    ctx.font = '11px ' + FONT;
+    ctx.fillText(cs.text.slice(0, 58), x + 12, L.contractY + 48);
+  }
+}
+
+function drawUpgradesStrip(ctx, world) {
+  const s = UPGRADES_STRIP;
+  panel(ctx, s.x, s.y, s.w, s.h, null);
+  ctx.fillStyle = PALETTE.ink;
+  ctx.font = 'bold 10.5px ' + FONT;
+  ctx.textAlign = 'left';
+  ctx.fillText('UPGRADES', s.x + 8, s.y + 12);
+  const byId = {};
+  for (const b of panelButtons(world)) byId[b.id] = b;
   for (const u of UPGRADES) {
     const b = byId['upgrade:' + u.id];
     const owned = world.upgrades[u.id];
@@ -1787,44 +1989,12 @@ function drawPanel(ctx, world) {
     ctx.stroke();
     ctx.fillStyle = PALETTE.ink;
     ctx.textAlign = 'center';
-    ctx.font = 'bold 10.5px ' + FONT;
-    ctx.fillText(u.name, b.x + b.w / 2, b.y + 10);
-    ctx.font = '10px ' + FONT;
-    ctx.fillText(owned ? 'BUILT' : u.cost + ' coins', b.x + b.w / 2, b.y + 20);
+    ctx.font = 'bold 10px ' + FONT;
+    ctx.fillText(UPGRADE_SHORT[u.id], b.x + b.w / 2, b.y + 13);
+    ctx.font = '9.5px ' + FONT;
+    ctx.fillText(owned ? 'BUILT' : u.cost + ' coins', b.x + b.w / 2, b.y + 25);
   }
-
-  // Today's Cross Contract: the day's breeding goal, parents, progress.
-  const cs = contractState(world);
-  const c = world.contract;
-  if (c && cs) {
-    panel(ctx, x, L.contractY, PANEL_W, L.contractH, null);
-    ctx.fillStyle = '#6d4fc2';
-    ctx.font = 'bold 13px ' + FONT;
-    ctx.textAlign = 'left';
-    ctx.fillText("TODAY'S CROSS — breed " + CROPS[c.hybrid].name + ' ✿', x + 12, L.contractY + 16);
-    ctx.fillStyle = PALETTE.ink;
-    ctx.font = '11.5px ' + FONT;
-    const pairBeds = contractPairBeds(world);
-    const stageOfBed = (p) => {
-      const inPair = pairBeds.find((i) => i >= 0 && world.beds[i].crop === p);
-      const i = inPair != null ? inPair : bestBedOf(world, p);
-      return i < 0 ? 'not planted' : STAGE_NAMES[stageOf(world.beds[i].growth)];
-    };
-    ctx.fillText(
-      CROPS[c.parents[0]].name + ' (' + stageOfBed(c.parents[0]) + ') × ' + CROPS[c.parents[1]].name + ' (' + stageOfBed(c.parents[1]) + ') → +' + c.reward + 'c +' + c.rep + ' rep',
-      x + 12, L.contractY + 30,
-    );
-    // Progress bar + next-step text.
-    ctx.fillStyle = 'rgba(34,51,31,0.25)';
-    roundRect(ctx, x + 12, L.contractY + 35, PANEL_W - 24, 6, 3);
-    ctx.fill();
-    ctx.fillStyle = cs.status === 'done' ? '#2f7d3c' : '#9b7ede';
-    roundRect(ctx, x + 12, L.contractY + 35, (PANEL_W - 24) * clamp(cs.pct, 0, 1), 6, 3);
-    ctx.fill();
-    ctx.fillStyle = '#4a3f2a';
-    ctx.font = '11px ' + FONT;
-    ctx.fillText(cs.text.slice(0, 58), x + 12, L.contractY + 51);
-  }
+  ctx.textAlign = 'left';
 }
 
 function drawBottomBar(ctx, world) {
@@ -1992,6 +2162,36 @@ function drawBackground(ctx, world, t) {
   } else if (world.weather === 'drought') {
     ctx.fillStyle = 'rgba(255,190,90,0.12)';
     ctx.fillRect(0, 100, 900, 620);
+  } else if (world.weather === 'storm') {
+    ctx.fillStyle = 'rgba(40,55,85,0.20)';
+    ctx.fillRect(0, 100, 900, 620);
+    ctx.strokeStyle = 'rgba(170,215,250,0.8)';
+    ctx.lineWidth = 2.2;
+    let ss = 777;
+    for (let i = 0; i < 110; i++) {
+      ss = (ss * 1103515245 + 12345) % 2147483648;
+      const rx = (ss % 900) + ((t * 90) % 30);
+      ss = (ss * 1103515245 + 12345) % 2147483648;
+      const ry = 110 + ((ss + Math.floor(t * 420)) % 540);
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 7, ry + 17);
+      ctx.stroke();
+    }
+  } else if (world.weather === 'heat') {
+    ctx.fillStyle = 'rgba(255,140,60,0.14)';
+    ctx.fillRect(0, 100, 900, 620);
+    ctx.strokeStyle = 'rgba(255,170,80,0.55)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      const hx = 60 + i * 72;
+      const hy = 180 + ((i * 53) % 380);
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.quadraticCurveTo(hx - 4, hy - 9, hx, hy - 18);
+      ctx.quadraticCurveTo(hx + 4, hy - 27, hx, hy - 36);
+      ctx.stroke();
+    }
   }
   // Dusk tint late in the day.
   const frac = clamp(world.dayTime / TUNING.dayLength, 0, 1);
@@ -2008,7 +2208,7 @@ function drawHintBar(ctx, world) {
   ctx.font = '13px ' + FONT;
   ctx.textAlign = 'center';
   ctx.fillText(
-    'WASD walk · click a bed to work it · 1-9,0,Z,X tools · Q seed · Space use nearest · E sell · F deliver · Enter sleep · H help · M mute · R new year',
+    'WASD walk · click a bed to work it · 1-9,0,Z,X tools · Q seed · Space use nearest · E sell · F deliver · J jar · Enter sleep · H help · M mute · R new year',
     VIEW_W / 2, VIEW_H - 8,
   );
 }
@@ -2032,41 +2232,41 @@ export function drawTitle(ctx, world, t) {
   ctx.font = '15.5px ' + FONT;
   const lines = [
     'Till, sow, and water 24 beds through a 28-day year of four seasons.',
-    '16 crops grow through five stages — seed, sprout, bud, bloom, ripe.',
+    '20 crops grow through five stages — seed, sprout, bud, bloom, ripe.',
+    'Six weathers roll in on a 3-day forecast — storms soak, heatwaves push summer crops.',
+    'Jar 12 preserves, enter 12 village fairs, and let beds remember their last crop.',
     'Six pests stalk the hollow — shoo, spray, salt, hoe, net, and prune the rust blight.',
-    'Finish 16 season quests and deliver the market board\'s 24-order book.',
-    'Soil moisture carries over: mulch holds it, lamps light the winter beds.',
-    'Complete each day\'s Cross Contract and shine at the Harvest Festival.',
+    'Finish 20 season quests, deliver the 24-order book, and shine at the Festival.',
   ];
   lines.forEach((ln, i) => ctx.fillText(ln, VIEW_W / 2, y + 126 + i * 21));
-  // All 16 crops as a banner: eight base crops, then the eight bee-bred
+  // All 20 crops as a banner: ten base crops, then the ten bee-bred
   // hybrids, each row spaced so no two names touch.
   ctx.font = 'bold 13px ' + FONT;
   ctx.fillStyle = '#2f7d3c';
-  ctx.fillText('8 BASE CROPS', VIEW_W / 2, y + 264);
+  ctx.fillText('10 BASE CROPS', VIEW_W / 2, y + 264);
   BASE_CROP_IDS.forEach((id, i) => {
-    const cx = VIEW_W / 2 - 315 + i * 90;
-    drawCropIcon(ctx, CROPS[id], cx, y + 298, 0.92);
-    ctx.font = 'bold 10.5px ' + FONT;
+    const cx = VIEW_W / 2 - 315 + i * 70;
+    drawCropIcon(ctx, CROPS[id], cx, y + 298, 0.85);
+    ctx.font = 'bold 10px ' + FONT;
     ctx.fillStyle = PALETTE.ink;
     ctx.fillText(CROPS[id].name, cx, y + 330);
   });
   ctx.font = 'bold 13px ' + FONT;
   ctx.fillStyle = '#6d4fc2';
-  ctx.fillText('8 BEE-BRED HYBRIDS', VIEW_W / 2, y + 350);
+  ctx.fillText('10 BEE-BRED HYBRIDS', VIEW_W / 2, y + 350);
   HYBRID_IDS.forEach((id, i) => {
-    const cx = VIEW_W / 2 - 315 + i * 90;
-    drawCropIcon(ctx, CROPS[id], cx, y + 384, 0.92);
-    ctx.font = 'bold 10.5px ' + FONT;
+    const cx = VIEW_W / 2 - 315 + i * 70;
+    drawCropIcon(ctx, CROPS[id], cx, y + 384, 0.85);
+    ctx.font = 'bold 10px ' + FONT;
     ctx.fillStyle = '#6d4fc2';
     ctx.fillText(CROPS[id].name, cx, y + 419);
   });
-  ctx.font = 'bold 13.5px ' + FONT;
+  ctx.font = 'bold 13px ' + FONT;
   ctx.fillStyle = '#4a3f2a';
-  ctx.fillText('12 tools · 6 pests · 16 season quests · 24-order market book · daily cross contracts', VIEW_W / 2, y + 446);
-  ctx.font = 'bold 14px ' + FONT;
+  ctx.fillText('12 tools · 6 pests · 6 weathers · 12 preserves · 12 fairs · 20 quests · 24-order book', VIEW_W / 2, y + 446);
+  ctx.font = 'bold 13.5px ' + FONT;
   ctx.fillStyle = PALETTE.ink;
-  ctx.fillText('WASD walk · click beds · 1-9,0,Z,X tools · Q seed · Space use · E sell · F deliver · Enter sleep · H help', VIEW_W / 2, y + 472);
+  ctx.fillText('WASD walk · click beds · 1-9,0,Z,X tools · Q seed · E sell · F deliver · J jar · Enter sleep · H help', VIEW_W / 2, y + 472);
   const pulse = 0.6 + 0.4 * Math.sin(t * 3.4);
   ctx.fillStyle = 'rgba(47,125,60,' + pulse + ')';
   roundRect(ctx, VIEW_W / 2 - 170, y + 486, 340, 44, 12);
@@ -2080,7 +2280,7 @@ export function drawHelp(ctx) {
   ctx.fillStyle = 'rgba(24,36,22,0.66)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   const w = 840;
-  const h = 580;
+  const h = 640;
   const x = (VIEW_W - w) / 2;
   const y = (VIEW_H - h) / 2;
   panel(ctx, x, y, w, h, null);
@@ -2091,14 +2291,15 @@ export function drawHelp(ctx) {
   ctx.font = '14px ' + FONT;
   const rows = [
     ['The loop', 'Hoe (1) tills → Seeds (2) sows → Can (3) waters → Harvest (5) picks. Click a bed to work it; Space works the nearest. Twelve tools: pest counters are 6–9 and 0; mulch (Z) holds water, lamp (X) lights winter beds.'],
-    ['Water', 'The blue bar under each crop is stored soil moisture — it carries over overnight and dries slowly, so watered beds keep growing tomorrow. Dry crops wilt and stop; mulch (Z) slows drying for 3 days. Refill the can at the well; rain waters everything.'],
-    ['Seasons & events', 'Petals, pollen, leaves and snow mark the 28-day calendar. Crops grow 60% faster in season; winter crawls except winter crops, lamps (X) and the greenhouse. Mornings may bring Pollen Drift (bees cross 2× fast), Market Day (orders +50%) or a Pest Swarm.'],
-    ['Bees & breeding', 'Different neighbours boost each other (+25%). Five stages — seed, sprout, bud, bloom, ripe; the bud warns a bloom is near. When two neighbours bloom, a bee crosses them; harvest a crossed crop for hybrid seed. Daily Cross Contracts pay bonus coins; eight hybrids hide in the Ledger.'],
-    ['Six pests, six counters', 'Aphid drains quality → Shoo (6). Mites spread → Spray (7). Snail slows growth → Salt ring (8, 2 days). Mole pauses young crops → Hoe (1). Crow steals ripe crops → Net (9) or a Scarecrow. Rust blight halves growth → Prune (0). Wrong tools never work — clicking a pest picks its counter.'],
-    ['Quality', 'Watered, composted, crossed, pest-free crops harvest at ★★★ for 2.2×. Pests halt care.'],
-    ['Quests & market', 'Four quests per season — sixteen in all (harvests, breeds, deliveries, earnings, ★★★ crops) — each pays coins, reputation and festival points. The board pins four orders from the 24-order book; Deliver (F) fills the best-paying one your basket covers. Finish the book for +200 coins.'],
-    ['Money & days', 'Buy seeds and upgrades: Grand Can, Bee Hive, Scarecrow, Compost Bin, Sprinkler Line, Glass Greenhouse. Actions cost stamina; sleep (Enter) to advance — weather and events land, and un-netted ripe crops risk night crows. Day 28 ends at the Festival.'],
-    ['Keys', 'WASD/arrows walk · 1-9,0,Z,X tools · Q seed · Space use · E sell · F deliver · Enter sleep · P pause · M mute · R new year · H close help. Progress saves automatically.'],
+    ['Water & weather', 'The blue bar is stored soil moisture — it carries overnight; dry crops wilt and stop. Six weathers on a 3-day forecast: rain and storms water every bed (storms twice as fast), dry spells and heatwaves dry the soil, heat pushes summer crops +20%, frost nips young crops.'],
+    ['Seasons & events', 'Crops grow 60% faster in season; winter crawls except winter crops, lamps (X) and the greenhouse. Mornings may bring Pollen Drift (bees cross 2× fast), Market Day (orders +50%) or a Pest Swarm.'],
+    ['Bees & breeding', 'Different neighbours boost each other (+25%). Five stages — seed, sprout, bud, bloom, ripe. When two neighbours bloom, a bee crosses them; harvest a crossed crop for hybrid seed. Ten hybrids hide in the Ledger; daily Cross Contracts pay bonuses.'],
+    ['Six pests, six counters', 'Aphid drains quality → Shoo (6). Mites spread → Spray (7). Snail slows growth → Salt ring (8, 2 days). Mole pauses young crops → Hoe (1). Crow steals ripe crops → Net (9) or a Scarecrow. Rust blight halves growth → Prune (0). Wrong tools never work.'],
+    ['Preserves & fairs', 'Jar (J) turns 2 basket crops of one kind into a preserve worth +25% — twelve kinds fill the shelf. Twelve village fairs (★ on the calendar) judge your best crop at dusk: coins, reputation, and ribbons for ★★ or better. Ripe ★★★ crops wear a PRIZE pill.'],
+    ['Bed journal', 'Beds remember their last crop. Sow a different crop next and it grows +15% on rested soil (ROT tag); repeat the same crop and it sulks at −10% (TIRED). The journal panel keeps the latest bed memories.'],
+    ['Quests & market', 'Five quests per season — twenty in all — each pays coins, reputation and festival points. The board pins four orders from the 24-order book; Deliver (F) fills the best-paying one your basket covers. Finish the book for +200 coins.'],
+    ['Money & days', 'Buy seeds and upgrades: Grand Can, Bee Hive, Scarecrow, Compost Bin, Sprinkler Line, Glass Greenhouse. Actions cost stamina; sleep (Enter) to advance — weather lands, fairs judge, night crows hunt. Day 28 ends at the Festival.'],
+    ['Keys', 'WASD/arrows walk · 1-9,0,Z,X tools · Q seed · Space use · E sell · F deliver · J jar · Enter sleep · P pause · M mute · R new year · H close help. Progress saves automatically.'],
   ];
   let cy = y + 66;
   for (const [head, body] of rows) {
@@ -2158,16 +2359,17 @@ export function drawFestival(ctx, world, t) {
   const rows = [
     'Coins earned: ' + world.stats.earned,
     'Crops harvested: ' + world.stats.harvested + '  ·  Orders delivered: ' + world.stats.ordersDone + ' (book ' + orderBookProgress(world).done + '/24)  ·  Reputation: ' + world.rep,
-    'Hybrids bred: ' + f.hybrids + ' of 8 (16 crops total)  ·  Crosses: ' + world.stats.crosses + '  ·  Contracts done: ' + (world.stats.contracts || 0),
-    'Season quests done: ' + (f.quests != null ? f.quests : questsDoneCount(world)) + ' of 16',
+    'Hybrids bred: ' + f.hybrids + ' of 10 (20 crops total)  ·  Crosses: ' + world.stats.crosses + '  ·  Contracts done: ' + (world.stats.contracts || 0),
+    'Season quests done: ' + (f.quests != null ? f.quests : questsDoneCount(world)) + ' of 20  ·  Bed rotations: ' + (world.stats.rotations || 0),
+    'Preserves jarred: ' + (world.stats.preservesMade || 0) + ' (' + preservesKindsCount(world) + '/12 kinds)  ·  Fairs entered: ' + (world.stats.fairsEntered || 0) + '/12 · Ribbons: ' + (world.stats.ribbons || 0),
     'Pests handled: ' + pestsTotal + ' (aphid ' + (handled.aphid || 0) + ' · mite ' + (handled.mite || 0) + ' · snail ' + (handled.snail || 0) + ' · mole ' + (handled.mole || 0) + ' · crow ' + (handled.crow || 0) + ' · blight ' + (handled.blight || 0) + ')',
   ];
-  rows.forEach((r, i) => ctx.fillText(r, VIEW_W / 2, y + 240 + i * 25));
+  rows.forEach((r, i) => ctx.fillText(r, VIEW_W / 2, y + 236 + i * 24));
   // Discovered hybrids banner.
   const found = HYBRID_IDS.filter((id) => world.discovered[id]);
   found.forEach((id, i) => {
-    const cx = VIEW_W / 2 - (found.length - 1) * 36 + i * 72;
-    drawCropIcon(ctx, CROPS[id], cx, y + 376, 0.72);
+    const cx = VIEW_W / 2 - (found.length - 1) * 30 + i * 60;
+    drawCropIcon(ctx, CROPS[id], cx, y + 386, 0.62);
   });
   ctx.font = 'bold 18px ' + FONT;
   ctx.fillText('Press R to garden a new year', VIEW_W / 2, y + h - 8);
@@ -2192,22 +2394,23 @@ export function draw(ctx, world, fx, ui, t) {
   // Field title strip: a solid bar under the calendar (y 92-116) with the
   // full claim legible; the bee-cross pill is clamped below it.
   ctx.fillStyle = 'rgba(34,51,31,0.88)';
-  roundRect(ctx, FIELD_X - 4, 92, 618, 24, 8);
+  roundRect(ctx, FIELD_X - 4, 92, 856, 24, 8);
   ctx.fill();
   ctx.fillStyle = '#fff8e7';
-  ctx.font = 'bold 13px ' + FONT;
+  ctx.font = 'bold 12.5px ' + FONT;
   ctx.textAlign = 'left';
-  ctx.fillText('BEESONG HOLLOW — 16 crops · 8 hybrids · 6 pests · 12 tools · 16 quests · 24-order book', FIELD_X + 6, 109);
+  ctx.fillText('BEESONG HOLLOW — 20 crops · 10 hybrids · 6 weathers · 12 preserves · 12 fairs · 20 quests · 24-order book', FIELD_X + 6, 109);
   ctx.font = 'bold 10.5px ' + FONT;
   ctx.fillStyle = '#a8e0fb';
   ctx.textAlign = 'right';
-  ctx.fillText('blue = soil water', FIELD_X + 606, 109);
+  ctx.fillText('blue = soil water', FIELD_X + 844, 109);
   ctx.textAlign = 'left';
   drawSynergyLinks(ctx, world, t);
   for (let i = 0; i < world.beds.length; i++) drawBed(ctx, world, i, t, ui.hoverBed);
   drawContractTargets(ctx, world, t);
   drawCrossLinks(ctx, world, t);
   drawBottomBar(ctx, world);
+  drawUpgradesStrip(ctx, world);
   drawProps(ctx, world, t);
   drawGardener(ctx, world, t);
   for (const bee of world.bees) drawBee(ctx, bee, t);
