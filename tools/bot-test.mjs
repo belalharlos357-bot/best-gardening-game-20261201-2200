@@ -3,9 +3,9 @@
 // loop earns coins, bees breed at least one hybrid, dry crops stall, and
 // replays are deterministic.
 
-import { createWorld, step, applyTool, basketValue, basketCount, serialize, deserialize, hashWorld, seasonOf, neighbours, bestBedOf, fulfillableOrder, questsDoneCount, deliverOrder, orderBookProgress, MARKET_BOARD_SIZE, ORDER_BOOK_SIZE } from '../game/src/world.js';
+import { createWorld, step, applyTool, basketValue, basketCount, serialize, deserialize, hashWorld, seasonOf, neighbours, bestBedOf, fulfillableOrder, questsDoneCount, deliverOrder, orderBookProgress, jarPreserve, preserveCandidate, preservesKindsCount, judgeFair, MARKET_BOARD_SIZE, ORDER_BOOK_SIZE } from '../game/src/world.js';
 import { CROPS, BASE_CROP_IDS, HYBRID_IDS, stageOf, RIPE_STAGE, BLOOM_STAGE } from '../game/src/crops.js';
-import { TUNING, WELL, PESTS, TOOLS } from '../game/src/config.js';
+import { TUNING, WELL, PESTS, TOOLS, PRESERVES, FAIRS, fairOfDay } from '../game/src/config.js';
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -44,12 +44,26 @@ function botIntent(world) {
     intent.deliver = true;
     return intent;
   }
-  // Hold order crops back from the market stall until an order can ship.
+  // Jar preserves: an active preserve quest jars at once; otherwise jar
+  // only true surplus (two beyond what open orders still need).
+  const cand = preserveCandidate(world);
+  if (cand) {
+    const seasonId0 = seasonOf(world).id;
+    const preserveQuest = world.quests.some((q) => !q.done && q.season === seasonId0 && q.kind === 'preserve');
+    const orderNeed = world.orders.filter((o) => o.crop === cand.crop).reduce((n, o) => n + o.qty, 0);
+    const have = (world.basket[cand.crop] || []).length;
+    if (preserveQuest || have - orderNeed >= 2) return { jar: true };
+  }
+  // Hold order crops back from the market stall until an order can ship,
+  // and keep a 3-star crop in the basket when a fair judges tonight or
+  // tomorrow night.
   const holdingForOrder = world.orders.some((o) => {
     const have = (world.basket[o.crop] || []).length;
     return have > 0 && have < o.qty;
   }) && basketCount(world) < 16;
-  if (!holdingForOrder && (basketValue(world) >= 45 || basketCount(world) >= 7)) {
+  const fairSoon = fairOfDay(world.day) || fairOfDay(world.day + 1);
+  const holdingForFair = !!fairSoon && Object.values(world.basket).some((l) => l.includes(3));
+  if (!holdingForOrder && !holdingForFair && (basketValue(world) >= 45 || basketCount(world) >= 7)) {
     intent.sell = true;
     return intent;
   }
@@ -162,7 +176,12 @@ function botIntent(world) {
         if (needSeed) return { buySeed: needSeed.crop };
       }
     }
-    return { tool: 'seeds', seed: sowSeed, toolBed: tilled };
+    // Bed journal: sow where the bed's last crop differs (rotation
+    // bonus), and never into a tired bed when a rested one exists.
+    let target = beds.findIndex((b) => b.state === 'tilled' && b.lastCrop && b.lastCrop !== sowSeed);
+    if (target < 0) target = beds.findIndex((b) => b.state === 'tilled' && b.lastCrop !== sowSeed);
+    if (target < 0) target = tilled;
+    return { tool: 'seeds', seed: sowSeed, toolBed: target };
   }
   const grass = beds.findIndex((b) => b.state === 'grass');
   if (grass >= 0) return { tool: 'hoe', toolBed: grass };
@@ -204,19 +223,24 @@ check('bees breed a hybrid', Object.keys(year.discovered).length >= 1,
 check('bot delivers orders', year.stats.ordersDone >= 1, 'orders=' + year.stats.ordersDone);
 check('five growth stages observed', stagesSeen.size === 5, 'stages=' + [...stagesSeen].sort().join(','));
 check('daily cross contract completes', year.stats.contracts >= 1, 'contracts=' + year.stats.contracts);
-check('season quests complete', questsDoneCount(year) >= 13,
-  'quests=' + questsDoneCount(year) + '/16 done: ' + year.quests.filter((q) => q.done).map((q) => q.id).join(','));
+check('season quests complete', questsDoneCount(year) >= 17,
+  'quests=' + questsDoneCount(year) + '/20 done: ' + year.quests.filter((q) => q.done).map((q) => q.id).join(','));
 check('market board pins four book orders', year.orders.length === MARKET_BOARD_SIZE && year.stats.ordersDone >= 3,
   'ordersDone=' + year.stats.ordersDone + ' board=' + year.orders.map((o) => o.crop).join(','));
 check('order book advances with deliveries', orderBookProgress(year).done >= 8,
   'book=' + orderBookProgress(year).done + '/' + ORDER_BOOK_SIZE);
-check('sixteen crops in the catalogue', Object.keys(CROPS).length === 16 && BASE_CROP_IDS.length === 8 && HYBRID_IDS.length === 8,
+check('twenty crops in the catalogue', Object.keys(CROPS).length === 20 && BASE_CROP_IDS.length === 10 && HYBRID_IDS.length === 10,
   'crops=' + Object.keys(CROPS).length);
-check('bot breeds most hybrids', Object.keys(year.discovered).length >= 6,
-  'hybrids=' + Object.keys(year.discovered).length + '/8: ' + Object.keys(year.discovered).join(','));
+check('bot breeds most hybrids', Object.keys(year.discovered).length >= 8,
+  'hybrids=' + Object.keys(year.discovered).length + '/10: ' + Object.keys(year.discovered).join(','));
 check('twelve tools on the bar', TOOLS.length === 12, 'tools=' + TOOLS.map((t) => t.id).join(','));
-check('festival beats v5 (15048)', year.festival && year.festival.score > 15048,
+check('festival beats v6 (17612)', year.festival && year.festival.score > 17612,
   'score=' + (year.festival ? year.festival.score : 0));
+check('bot jars preserves', year.stats.preservesMade >= 3 && preservesKindsCount(year) >= 2,
+  'jars=' + year.stats.preservesMade + ' kinds=' + preservesKindsCount(year) + '/12');
+check('bot enters fairs and wins ribbons', year.stats.fairsEntered >= 6 && year.stats.ribbons >= 2,
+  'entered=' + year.stats.fairsEntered + '/12 ribbons=' + year.stats.ribbons + ' fairPoints=' + year.stats.fairPoints);
+check('bot rotates beds', year.stats.rotations >= 20, 'rotations=' + year.stats.rotations);
 check('hollow events occur', year.stats.eventsSeen >= 1, 'eventsSeen=' + year.stats.eventsSeen);
 check('bot handles multiple pest kinds', Object.values(year.stats.pestsHandled).filter((n) => n > 0).length >= 3,
   'handled=' + JSON.stringify(year.stats.pestsHandled));
@@ -288,6 +312,91 @@ for (const kind of ['aphid', 'mite', 'snail', 'mole', 'blight']) {
   const msg = deliverOrder(w);
   check('delivery advances the book', orderBookProgress(w).done === 1 && w.orders.length === MARKET_BOARD_SIZE && /Book 1\/24/.test(msg),
     'done=' + orderBookProgress(w).done + ' msg=' + msg.slice(0, 60));
+}
+// Preserves: a jar pays more than the raw pair and fills the shelf.
+{
+  const w = createWorld(31);
+  w.basket.sunberry = [1, 1];
+  const rawPair = CROPS.sunberry.sell * 2;
+  const before = w.coins;
+  const msg = jarPreserve(w);
+  check('preserve jar beats raw sale', w.coins - before > rawPair && w.stats.preservesMade === 1 && preservesKindsCount(w) === 1 && /Sunberry Jam/.test(msg),
+    'paid=' + (w.coins - before) + ' raw=' + rawPair + ' kinds=' + preservesKindsCount(w));
+  check('twelve preserve kinds on the shelf', PRESERVES.length === 12, 'kinds=' + PRESERVES.map((p) => p.name).join(', '));
+  const msg2 = jarPreserve(w);
+  check('jar with no pair is refused', /need 2/.test(msg2), msg2);
+}
+// Fairs: dusk judging pays a ribbon for a 3-star entry, nothing off-day.
+{
+  const w = createWorld(37);
+  w.day = 12; // Midsummer Fair
+  w.basket.sunberry = [3];
+  const before = w.coins;
+  const res = judgeFair(w);
+  check('fair judges a 3-star entry', !!res && res.entered && res.stars === 3 && w.stats.ribbons === 1 && w.coins > before && !w.basket.sunberry,
+    'prize=' + (res && res.prize) + ' points=' + (res && res.points) + ' ribbons=' + w.stats.ribbons);
+  const w2 = createWorld(37);
+  w2.day = 13;
+  w2.basket.sunberry = [3];
+  check('no judging on a non-fair day', judgeFair(w2) === null && w2.stats.fairsEntered === 0);
+  check('twelve fairs on the calendar', FAIRS.length === 12 && FAIRS.every((f) => f.day >= 1 && f.day <= 28), 'days=' + FAIRS.map((f) => f.day).join(','));
+}
+// Bed journal: rotation outgrows a tired bed; the journal remembers.
+{
+  function rotationTrial(lastCrop) {
+    const w = createWorld(41);
+    w.coins = 100;
+    applyTool(w, 7, 'hoe');
+    w.beds[7].lastCrop = lastCrop;
+    w.gardener.seed = 'sunberry';
+    applyTool(w, 7, 'seeds');
+    for (let s = 0; s < 60 * 60; s++) { w.beds[7].moisture = 0.9; step(w, 1 / 60, {}); }
+    return w.beds[7].growth;
+  }
+  const rotated = rotationTrial('pippea');
+  const tired = rotationTrial('sunberry');
+  check('rotation bonus outgrows tired soil', rotated > tired + 0.05, 'rotated=' + rotated.toFixed(2) + ' tired=' + tired.toFixed(2));
+  const w = createWorld(43);
+  applyTool(w, 7, 'hoe');
+  w.gardener.seed = 'pippea';
+  applyTool(w, 7, 'seeds');
+  w.beds[7].growth = 1;
+  applyTool(w, 7, 'harvest');
+  check('bed journal remembers the harvest', w.beds[7].lastCrop === 'pippea' && w.journal.length === 1 && /Bed 8/.test(w.journal[0]),
+    'lastCrop=' + w.beds[7].lastCrop + ' journal=' + w.journal[0]);
+}
+// Weather: storms soak faster than rain; heat pushes summer crops.
+{
+  function moistureTrial(weather) {
+    const w = createWorld(47);
+    w.weather = weather;
+    w.beds[7].moisture = 0.2;
+    for (let s = 0; s < 60 * 30; s++) step(w, 1 / 60, {});
+    return w.beds[7].moisture;
+  }
+  const storm = moistureTrial('storm');
+  const rain = moistureTrial('rain');
+  check('storm soaks beds faster than rain', storm > rain + 0.1, 'storm=' + storm.toFixed(2) + ' rain=' + rain.toFixed(2));
+  function heatTrial(weather) {
+    const w = createWorld(53);
+    w.day = 11; // summer
+    w.weather = weather;
+    applyTool(w, 7, 'hoe');
+    w.gardener.seed = 'sunberry';
+    applyTool(w, 7, 'seeds');
+    for (let s = 0; s < 60 * 30; s++) { w.beds[7].moisture = 0.9; step(w, 1 / 60, {}); }
+    return w.beds[7].growth;
+  }
+  const hot = heatTrial('heat');
+  const mild = heatTrial('sun');
+  check('heatwave pushes summer crops', hot > mild + 0.03, 'heat=' + hot.toFixed(2) + ' sun=' + mild.toFixed(2));
+  // The 3-day forecast strip shifts at dawn.
+  const w = createWorld(59);
+  const tmr = w.forecast;
+  const plus2 = w.forecast2;
+  step(w, 1 / 60, { sleep: true });
+  check('forecast strip shifts at dawn', w.weather === tmr && w.forecast === plus2 && typeof w.forecast2 === 'string',
+    'today=' + w.weather + ' tmr=' + w.forecast + ' +2=' + w.forecast2);
 }
 function crowTrial(netIt) {
   const w = createWorld(13);
@@ -363,6 +472,18 @@ while (!idle.festival && guard < 400000) {
 }
 check('idle year ends with no earnings', !!idle.festival && idle.stats.earned === 0 && idle.stats.harvested === 0,
   'score=' + (idle.festival ? idle.festival.score : 'none'));
+
+// Optional 5-seed comparison table (node tools/bot-test.mjs --seeds).
+if (process.argv.includes('--seeds')) {
+  const seeds = [42, 7, 777, 123, 2026];
+  let total = 0;
+  for (const s of seeds) {
+    const w = s === 42 ? year : runYear(s);
+    total += w.festival.score;
+    console.log('seed ' + s + ': festival=' + w.festival.score + ' earned=' + w.stats.earned + ' hybrids=' + Object.keys(w.discovered).length + '/10 quests=' + questsDoneCount(w) + '/20 jars=' + w.stats.preservesMade + ' kinds=' + preservesKindsCount(w) + '/12 fairs=' + w.stats.fairsEntered + '/12 ribbons=' + w.stats.ribbons + ' rotations=' + w.stats.rotations + ' book=' + orderBookProgress(w).done + '/24');
+  }
+  console.log('v7 5-seed mean=' + Math.round(total / seeds.length) + ' (v6 mean=16473)');
+}
 
 if (failures > 0) {
   console.error(failures + ' bot-test failure(s)');
